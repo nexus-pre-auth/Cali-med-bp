@@ -2,7 +2,24 @@
 
 > Streamlining California Healthcare Construction Plan Reviews
 
-An AI-powered compliance engine that simulates HCAI (Healthcare Construction Analysis and Inspection) plan reviews for California healthcare construction projects. The system achieves **85%+ match with real AHJ review comments** by combining a large HCAI-specific rules dataset, intelligent condition matching, and a RAG (Retrieval-Augmented Generation) layer grounded in official Title 24 codes, PINs, and CANs.
+An AI-powered compliance engine that drafts HCAI-style plan review comments for California healthcare construction projects. It combines condition extraction from drawings, a structured rule set, and a RAG (Retrieval-Augmented Generation) layer grounded in Title 24 passages, PINs, CANs, and HCAI/OSHPD's own published Standard Review Comments.
+
+### Current status — read before quoting any numbers
+
+This is a working prototype in an invite-only pilot. Measured against real AHJ output, it has **not** been validated.
+
+| | Count |
+|---|---|
+| Matching rules (`data/hcai_rules.json`) | 15 |
+| Knowledge-base passages indexed for RAG | 286 |
+| — of which HCAI/OSHPD published Standard Review Comments | 263 (241 comments, structural and geotechnical, OSHPD 1 and 2, 2010/2013/2016 CBSC) |
+| — Title 24 passages | 12 |
+| — PINs / CANs | 11 |
+| Ground-truth violations for validation (`data/sample_violations.json`) | 6 |
+
+**Accuracy against real HCAI review comments is currently unmeasured.** A meaningful figure needs a ground-truth corpus of real plan review comments paired with the drawings that produced them; six sample violations cannot support an accuracy claim. 85% is the project's target, not a result.
+
+Coverage is also uneven: the published standard comments cover structural and geotechnical review. Architectural, mechanical, plumbing, and fire & life safety are not yet represented.
 
 ---
 
@@ -25,8 +42,8 @@ Raw Project Drawings & Specs (PDF/DWG)
 ┌─────────────────────────────────────┐
 │  Step 2: Intelligent Decision       │
 │          Mapping                    │
-│  • Matches conditions against       │
-│    10,000+ HCAI-specific entries    │
+│  • Matches conditions against the   │
+│    structured HCAI rule set         │
 │  • Severity scoring:                │
 │    Critical / High / Medium / Low   │
 └─────────────────────────────────────┘
@@ -54,10 +71,10 @@ Raw Project Drawings & Specs (PDF/DWG)
 - **Condition Extractor** — identifies occupancy type, MEP systems, room types, seismic data, and location
 - **Decision Engine** — matches conditions against a structured HCAI rules dataset with 15+ rule categories
 - **Severity Scoring** — prioritizes issues as Critical, High, Medium, or Low based on life-safety impact
-- **RAG Knowledge Base** — ChromaDB vector store of Title 24 Part 2/3/4/5, PINs, and CANs
+- **RAG Knowledge Base** — ChromaDB vector store of Title 24 passages, PINs, CANs, and HCAI's published Standard Review Comments
 - **AHJ Comment Generator** — Claude-powered generation of accurate plan review comments with citations
 - **Report Generator** — outputs Text, JSON, and HTML reports with prioritized violations and fixes
-- **Validation Checklist** — benchmarks engine accuracy against known AHJ review findings
+- **Validation Checklist** — harness for benchmarking accuracy against known AHJ findings (awaiting a real ground-truth corpus)
 
 ---
 
@@ -130,6 +147,7 @@ Cali-med-bp/
 │   ├── hcai_rules.json            # HCAI-specific compliance rules
 │   ├── title24_references.json    # Title 24 regulatory passages
 │   ├── pins_cans.json             # HCAI Policy Intent Notices & CANs
+│   ├── hcai_standard_comments.json # HCAI/OSHPD published Standard Review Comments
 │   └── sample_violations.json     # Ground truth for validation
 ├── src/
 │   ├── parser/

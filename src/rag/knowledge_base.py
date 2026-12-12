@@ -46,6 +46,7 @@ class HCAIKnowledgeBase:
         self,
         title24_file: str | Path | None = None,
         pins_file: str | Path | None = None,
+        standard_comments_file: str | Path | None = None,
     ) -> int:
         """Index regulatory documents from JSON files. Returns documents added."""
         added = 0
@@ -53,6 +54,7 @@ class HCAIKnowledgeBase:
         for filepath, doc_type in [
             (title24_file or config.TITLE24_REFS_FILE, "Title 24"),
             (pins_file or config.PINS_FILE, "PIN/CAN"),
+            (standard_comments_file or config.STANDARD_COMMENTS_FILE, "Standard Comment"),
         ]:
             path = Path(filepath)
             if not path.exists():
