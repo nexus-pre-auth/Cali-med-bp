@@ -28,6 +28,7 @@ CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6")
 HCAI_RULES_FILE = DATA_DIR / "hcai_rules.json"
 TITLE24_REFS_FILE = DATA_DIR / "title24_references.json"
 PINS_FILE = DATA_DIR / "pins_cans.json"
+STANDARD_COMMENTS_FILE = DATA_DIR / "hcai_standard_comments.json"
 
 # Severity levels
 SEVERITY_LEVELS = ["Critical", "High", "Medium", "Low"]

@@ -18,9 +18,12 @@
 │   ├── setup_monitoring.py         # Interactive wizard: webhook + email alert setup
 │   └── weekly_retrain.py           # Standalone cron script for weekly model retraining
 ├── data/                            # Regulatory knowledge datasets + runtime data
-│   ├── hcai_rules.json             # 15+ structured compliance rules
+│   ├── hcai_rules.json             # 15 structured matching rules
 │   ├── title24_references.json     # Title 24 regulatory passages for RAG
 │   ├── pins_cans.json              # HCAI Policy Intent Notices / CANs
+│   ├── hcai_standard_comments.json # HCAI/OSHPD published Standard Review
+│   │                               #   Comments (RAG corpus, NOT matching
+│   │                               #   rules — see note below)
 │   ├── sample_violations.json      # Ground-truth for validation tests
 │   ├── feedback/                   # AHJ feedback JSON files (one per submission)
 │   ├── metrics/                    # Aggregated accuracy metrics (JSON)
@@ -262,6 +265,22 @@ Keyword triggers (in `severity_scorer.py`):
 - A new model only replaces the current one if F1 improves by ≥ 0.02 on at least one model type
 - Minimum 100 training samples required before retraining runs
 
+### Standard Comments are RAG content, not rules
+
+`data/hcai_standard_comments.json` holds HCAI/OSHPD's own published Standard Review
+Comments, parsed from the department's PDFs. They are indexed into the RAG knowledge
+base so generated comments echo HCAI's actual phrasing and citations.
+
+**Do not move these into `hcai_rules.json`.** In `RuleMatcher._applies()`, empty
+`trigger_*` arrays mean "applies to all", so loading ~241 unconditional standard
+comments as rules would fire every one of them on every project. They are reference
+language, not conditions.
+
+Entry shape matches the knowledge-base loader (`id`, `text`, `source`, `section`,
+`type`, `discipline`) plus provenance: `title`, `code_edition`, `oshpd_level`,
+`code_references`, `source_document`, `part`/`parts`. Comments over 1,800 characters
+are split into `-pN` chunks so embeddings stay sharp.
+
 ### Adding New Rules
 1. Add a JSON object to `data/hcai_rules.json` following the schema above.
 2. Add supporting regulatory passages to `data/title24_references.json` or `data/pins_cans.json`.
@@ -291,7 +310,7 @@ pytest tests/test_engine.py
 
 Tests use pytest fixtures and do **not** require an `ANTHROPIC_API_KEY` (RAG tests use template fallback mode).
 
-**Target accuracy:** 85%+ match with real HCAI review comments (measured by `ComplianceChecklist`).
+**Target accuracy:** 85%+ match with real HCAI review comments, to be measured by `ComplianceChecklist`. This target has **not** been met or measured — `data/sample_violations.json` holds only 6 ground-truth entries, which is far too few to support an accuracy figure. Do not state an accuracy number in docs, code comments, or user-facing copy until a real ground-truth corpus exists.
 
 ---
 
