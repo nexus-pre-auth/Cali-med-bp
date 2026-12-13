@@ -19,6 +19,16 @@ This is a working prototype in an invite-only pilot. Measured against real AHJ o
 
 **Accuracy against real HCAI review comments is currently unmeasured.** A meaningful figure needs a ground-truth corpus of real plan review comments paired with the drawings that produced them; six sample violations cannot support an accuracy claim. 85% is the project's target, not a result.
 
+The validation report deliberately separates two numbers. *Ground truth* measures output against known AHJ findings. *Self-consistency* checks internal wiring — that severities are assigned, that violations are sorted — and passes by construction. Only the first is accuracy. Do not blend them into one figure.
+
+### Document sufficiency
+
+The engine refuses to issue comments when a document established fewer than
+three groups of project conditions (occupancy, construction, systems, rooms,
+seismic). A document that states only an occupancy type cannot support a
+plan review, and issuing comments from one produces confident fabrications.
+`DecisionEngine.assess()` returns the reason alongside the result.
+
 Coverage is also uneven: the published standard comments cover structural and geotechnical review. Architectural, mechanical, plumbing, and fire & life safety are not yet represented.
 
 ---

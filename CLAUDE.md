@@ -281,6 +281,36 @@ Entry shape matches the knowledge-base loader (`id`, `text`, `source`, `section`
 `code_references`, `source_document`, `part`/`parts`. Comments over 1,800 characters
 are split into `-pN` chunks so embeddings stay sharp.
 
+### Keyword matching must respect word boundaries
+
+`condition_extractor.py` matches system and room keywords with
+`_keyword_regex()` / `_match_keywords()`, never a bare
+`keyword.lower() in text.lower()` test. The substring version made `"OR"`
+match "for" and `"ER"` match "water", so any document containing ordinary
+English reported an operating room and an emergency room — which fired the
+room-triggered rules and produced Critical comments about operating-room
+pressurization for documents with no operating rooms. A recipe scored an OR.
+
+Short all-caps tokens (`OR`, `ER`, `ICU`, `SPD`) match case-sensitively;
+longer phrases are case-insensitive with `\s+` between words so they still
+match across a line break in extracted PDF text. Guarded by
+`tests/test_extraction_guards.py` — do not revert to substring matching.
+
+### Document sufficiency gate
+
+`ProjectConditions.is_reviewable` is True only when at least
+`MIN_SIGNALS_FOR_REVIEW` (3) of the five condition groups — occupancy,
+construction, systems, rooms, seismic — were established.
+`DecisionEngine.evaluate()` returns `[]` below that threshold, and
+`DecisionEngine.assess()` returns `reviewable`, `established`, `missing`,
+`violations` and a human-readable `reason`.
+
+Some rules trigger on occupancy alone while their comment text asserts
+something narrower (RULE-008 claims corridor widths; RULE-002 and RULE-010
+describe operating rooms). Until those rules carry triggers as specific as
+their claims, this gate is what stops the engine from fabricating. Prefer
+`assess()` over `evaluate()` in any new caller so the reason reaches the user.
+
 ### Adding New Rules
 1. Add a JSON object to `data/hcai_rules.json` following the schema above.
 2. Add supporting regulatory passages to `data/title24_references.json` or `data/pins_cans.json`.

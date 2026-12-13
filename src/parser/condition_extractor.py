@@ -66,6 +66,46 @@ class ProjectConditions:
     # Raw extraction confidence
     raw_snippets: dict[str, list[str]] = field(default_factory=dict)
 
+    # -- Document sufficiency -------------------------------------------
+    #
+    # A plan review is only defensible if the document actually established
+    # the conditions the comments rest on. Without this check the engine will
+    # happily issue a Critical comment about operating-room pressurization
+    # for a document that never mentioned an operating room, because some
+    # rules trigger on occupancy alone. A real plan checker handed five pages
+    # of a form would say "this isn't a drawing set" — so does this.
+
+    MIN_SIGNALS_FOR_REVIEW = 3
+
+    def evidence_summary(self) -> dict[str, bool]:
+        """Which groups of project conditions the document actually established."""
+        return {
+            "occupancy": self.occupancy_type is not None,
+            "construction": any(
+                v is not None
+                for v in (self.construction_type, self.stories_above_grade, self.building_height_ft)
+            ),
+            "systems": any(
+                (self.hvac_systems, self.plumbing_systems,
+                 self.electrical_systems, self.medical_gas_systems)
+            ),
+            "rooms": bool(self.room_types),
+            "seismic": self.seismic.seismic_zone is not None or self.seismic.sds is not None,
+        }
+
+    @property
+    def established_signals(self) -> list[str]:
+        return [name for name, found in self.evidence_summary().items() if found]
+
+    @property
+    def missing_signals(self) -> list[str]:
+        return [name for name, found in self.evidence_summary().items() if not found]
+
+    @property
+    def is_reviewable(self) -> bool:
+        """True when enough conditions were established to support a review."""
+        return len(self.established_signals) >= self.MIN_SIGNALS_FOR_REVIEW
+
 
 # ---------------------------------------------------------------------------
 # Extraction patterns
@@ -144,6 +184,38 @@ CITY_PATTERN = re.compile(r"(?:city\s+of\s+)([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)", r
 
 
 # ---------------------------------------------------------------------------
+# Keyword matching
+# ---------------------------------------------------------------------------
+#
+# Keywords MUST be matched on word boundaries, never as bare substrings.
+# A naked `keyword.lower() in text.lower()` test made "OR" match the word
+# "for", "ER" match "water" and "lab" match "available" — so every document
+# containing ordinary English reported an operating room, an emergency room
+# and a laboratory, which in turn fired the room-triggered rules. A recipe
+# scored an operating room. Keep this boundary-aware.
+
+def _keyword_regex(keyword: str) -> re.Pattern:
+    """
+    Build a word-boundary matcher for one keyword.
+
+    Short all-caps tokens (OR, ER, ICU, SPD) are matched case-SENSITIVELY:
+    lowercase "or" and "er" are common English words, while the uppercase
+    forms are the abbreviations drawings actually use. Everything else is
+    case-insensitive, with flexible whitespace so phrases still match across
+    a line break in extracted PDF text.
+    """
+    parts = [re.escape(tok) for tok in keyword.split()]
+    pattern = r"\b" + r"\s+".join(parts) + r"\b"
+    is_short_acronym = keyword.isupper() and len(keyword) <= 5
+    return re.compile(pattern, 0 if is_short_acronym else re.I)
+
+
+def _match_keywords(text: str, keywords: list[str]) -> list[str]:
+    """Return the keywords that genuinely appear in text, as whole words."""
+    return [kw for kw in keywords if _keyword_regex(kw).search(text)]
+
+
+# ---------------------------------------------------------------------------
 # Extractor
 # ---------------------------------------------------------------------------
 
@@ -213,15 +285,13 @@ class ConditionExtractor:
             s.site_class = m.group(1).upper()
 
     def _extract_systems(self, text: str, c: ProjectConditions) -> None:
-        text_lower = text.lower()
-        c.hvac_systems = [k for k in HVAC_KEYWORDS if k.lower() in text_lower]
-        c.plumbing_systems = [k for k in PLUMBING_KEYWORDS if k.lower() in text_lower]
-        c.electrical_systems = [k for k in ELECTRICAL_KEYWORDS if k.lower() in text_lower]
-        c.medical_gas_systems = [k for k in MEDICAL_GAS_KEYWORDS if k.lower() in text_lower]
+        c.hvac_systems = _match_keywords(text, HVAC_KEYWORDS)
+        c.plumbing_systems = _match_keywords(text, PLUMBING_KEYWORDS)
+        c.electrical_systems = _match_keywords(text, ELECTRICAL_KEYWORDS)
+        c.medical_gas_systems = _match_keywords(text, MEDICAL_GAS_KEYWORDS)
 
     def _extract_rooms(self, text: str, c: ProjectConditions) -> None:
-        text_lower = text.lower()
-        c.room_types = list({r for r in ROOM_TYPES if r.lower() in text_lower})
+        c.room_types = _match_keywords(text, ROOM_TYPES)
 
     def _extract_location(self, text: str, c: ProjectConditions) -> None:
         m = COUNTY_PATTERN.search(text)

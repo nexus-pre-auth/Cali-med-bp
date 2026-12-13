@@ -127,7 +127,17 @@ def review(
     # Step 2 — Decision Engine
     _print("\n[bold]Step 2:[/bold] Intelligent Decision Mapping..." if HAS_RICH else "\nStep 2: Intelligent Decision Mapping...")
     engine = DecisionEngine()
-    violations = engine.evaluate(conditions)
+    assessment = engine.assess(conditions)
+    violations = assessment["violations"]
+
+    if not assessment["reviewable"]:
+        _print(f"  [yellow]{assessment['reason']}[/yellow]" if HAS_RICH else f"  {assessment['reason']}")
+        _print("\n[bold]Review halted.[/bold] Supply a construction document set to review."
+               if HAS_RICH else "\nReview halted. Supply a construction document set to review.")
+        return
+
+    _print(f"  Established: {', '.join(assessment['established'])}"
+           + (f" | not found: {', '.join(assessment['missing'])}" if assessment["missing"] else ""))
     summary = engine.summary(violations)
     _print(f"  Found [bold]{summary['total']}[/bold] violations: " +
            f"Critical={summary['by_severity']['Critical']} "
