@@ -21,6 +21,21 @@ This is a working prototype in an invite-only pilot. Measured against real AHJ o
 
 The validation report deliberately separates two numbers. *Ground truth* measures output against known AHJ findings. *Self-consistency* checks internal wiring — that severities are assigned, that violations are sorted — and passes by construction. Only the first is accuracy. Do not blend them into one figure.
 
+### What the engine will not claim
+
+Three guards keep output defensible, because a fabricated comment costs more
+credibility than a missed one:
+
+- **Word-boundary keyword matching.** Earlier versions matched keywords as bare
+  substrings, so `"OR"` matched "for" and `"ER"` matched "water" — every
+  document reported an operating room.
+- **Negation and scope awareness.** "No emergency power in this area",
+  "Existing OR to remain, N.I.C." and "Isolation room: none" are read as
+  absences. Excluded matches are listed in the report rather than dropped.
+- **Evidenced findings separated from verification items.** A rule that fires
+  on occupancy type alone is reported as a point to verify, not a violation,
+  because nothing in the document evidenced it.
+
 ### Document sufficiency
 
 The engine refuses to issue comments when a document established fewer than

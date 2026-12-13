@@ -1,0 +1,77 @@
+name: CI
+
+# This repository is hosted on GitHub, so workflows must live in
+# .github/workflows/. An identical workflow in .gitea/workflows/ci.yml was
+# never executed here, which is why no pull request has ever carried a check.
+# Keep both in step if the Gitea mirror is still in use.
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - "**"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install flake8
+        run: pip install flake8
+
+      # Scoped to findings that indicate real defects: syntax errors (E9),
+      # undefined names (F82), broken comparisons and f-strings (F63, F7).
+      #
+      # Unused-import warnings (F401) are deliberately NOT blocking: this
+      # codebase probes optional dependencies with bare imports inside
+      # try/except to set HAS_RICH, HAS_JINJA and similar flags, and flake8
+      # cannot tell those from dead code. Style codes (E221/E241 alignment)
+      # are likewise excluded — the existing formatting is intentional.
+      - name: Flake8 (errors)
+        run: flake8 src/ main.py config.py tests/ --select=E9,F63,F7,F82
+
+      - name: Flake8 (style, advisory only)
+        continue-on-error: true
+        run: flake8 src/ main.py config.py --max-line-length=120 --ignore=E501,W503,E402
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      # Install cffi before the rest of the deps so the compiled C backend is
+      # available when cryptography (pulled in by pdfminer/pdfplumber) is
+      # installed. Without this the Rust pyo3 extension can panic with a
+      # BaseException (not ImportError) that crashes the test runner.
+      - name: Pre-install cffi
+        run: pip install "cffi>=1.16.0"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest tests/ -v --tb=short
+        env:
+          # Tests use template fallback mode — no API key needed
+          ANTHROPIC_API_KEY: ""

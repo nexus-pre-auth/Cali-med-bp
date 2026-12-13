@@ -79,4 +79,9 @@ class DecisionEngine:
         return {
             "total": len(violations),
             "by_severity": counts,
+            # Findings rest on a system/room/seismic trigger the document
+            # stated. Verification items fired on occupancy alone and are not
+            # evidenced — never report them as findings.
+            "findings": sum(1 for v in violations if not v.is_verification_item),
+            "verification_items": sum(1 for v in violations if v.is_verification_item),
         }

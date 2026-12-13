@@ -42,6 +42,24 @@ class MatchedViolation:
     ahj_comment: Optional[str] = None
     rag_citations: list[str] = field(default_factory=list)
 
+    # What the match actually rests on.
+    #
+    # "condition" — a specific system, room or seismic trigger was matched, so
+    #   the finding is grounded in something the document stated.
+    # "occupancy" — the rule fired on occupancy type alone. The engine has NOT
+    #   established the condition the comment describes, so this is a point to
+    #   verify, not a violation to assert. RULE-008 claims corridor clear
+    #   widths this way: true of every hospital, measured on none of them.
+    #
+    # Reports and generated comments must not present an occupancy-only match
+    # as a finding. Asserting a violation the document never evidenced is what
+    # loses a reviewer's trust in the whole output.
+    basis: str = "condition"
+
+    @property
+    def is_verification_item(self) -> bool:
+        return self.basis == "occupancy"
+
 
 class RuleMatcher:
     """Loads HCAI rules and returns violations that apply to the given conditions."""
@@ -64,6 +82,15 @@ class RuleMatcher:
             description = rule.get("description", "")
             discipline  = rule.get("discipline", "General")
 
+            # A rule with no system, room or seismic trigger matched on
+            # occupancy alone, so nothing in the document evidences the
+            # condition its text describes.
+            has_specific_trigger = any(
+                rule.get(key)
+                for key in ("trigger_systems", "trigger_rooms", "trigger_seismic_zones")
+            )
+            basis = "condition" if has_specific_trigger else "occupancy"
+
             # Resolve severity
             if rule.get("severity_override"):
                 severity = Severity(rule["severity_override"])
@@ -85,6 +112,7 @@ class RuleMatcher:
                     violation_text=self._render(rule.get("violation_template", description), conditions),
                     fix_text=self._render(rule.get("fix_template", "Refer to code section."), conditions),
                     code_references=rule.get("code_references", []),
+                    basis=basis,
                 )
             )
 

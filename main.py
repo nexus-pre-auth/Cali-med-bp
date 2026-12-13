@@ -139,11 +139,20 @@ def review(
     _print(f"  Established: {', '.join(assessment['established'])}"
            + (f" | not found: {', '.join(assessment['missing'])}" if assessment["missing"] else ""))
     summary = engine.summary(violations)
-    _print(f"  Found [bold]{summary['total']}[/bold] violations: " +
+    _print(f"  Matched [bold]{summary['total']}[/bold] rules: " +
            f"Critical={summary['by_severity']['Critical']} "
            f"High={summary['by_severity']['High']} "
            f"Medium={summary['by_severity']['Medium']} "
            f"Low={summary['by_severity']['Low']}")
+    if summary["verification_items"]:
+        _print(f"    → [bold]{summary['findings']}[/bold] finding(s) evidenced by the document, "
+               f"[bold]{summary['verification_items']}[/bold] to verify "
+               "(matched on occupancy only)")
+    else:
+        _print(f"    → all {summary['findings']} evidenced by the document")
+    if conditions.raw_snippets.get("negated"):
+        _print(f"  Excluded {len(conditions.raw_snippets['negated'])} keyword match(es) "
+               "as negated (see report).")
 
     # Step 3 — RAG / AHJ generation
     _print("\n[bold]Step 3:[/bold] RAG-Backed Report Generation..." if HAS_RICH else "\nStep 3: RAG-Backed Report Generation...")

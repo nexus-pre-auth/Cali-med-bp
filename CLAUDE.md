@@ -296,6 +296,50 @@ longer phrases are case-insensitive with `\s+` between words so they still
 match across a line break in extracted PDF text. Guarded by
 `tests/test_extraction_guards.py` — do not revert to substring matching.
 
+### Negation and scope cues
+
+`_clauses()` splits text on `.`, `;` and newlines and flags any clause holding
+a negation cue (`no`, `not`, `non`, `none`, `without`, `excluded`, `omitted`,
+`N/A`, `N.I.C.`). A clause that is only a scope disclaimer
+(`not in scope`, `N.I.C.`, `existing to remain`, `no change`, `future phase`)
+flags the clause BEFORE it, because drawings annotate that way:
+"Existing operating room to remain. N.I.C."
+
+Why this exists: renovation work in occupied hospitals is most of HCAI's
+caseload, and those drawings state absences constantly. Without this,
+"No emergency power provided in this area" registered emergency power, and
+"Isolation room: none on this floor" registered an isolation room — each then
+firing a Critical rule about equipment the project does not contain.
+
+Rules of the implementation:
+- A keyword confirmed in ANY non-negated clause stays confirmed. A drawing set
+  may legitimately state both an absence and a presence on different levels.
+- Matching checks single clauses first; only if a keyword matches none does it
+  fall back to bridged adjacent pairs, which catch a phrase split by a line
+  break. A bridged segment counts as negated if either half is.
+- `N.I.C.` is normalised to `NIC` before splitting, or its periods shred it.
+- Excluded matches are recorded in `conditions.raw_snippets["negated"]` and
+  surfaced in the CLI and the JSON report. Never discard them silently — a
+  wrongly suppressed condition must stay visible.
+
+Guarded by `tests/test_extraction_guards.py`.
+
+### Occupancy-only matches are verification items
+
+`MatchedViolation.basis` is `"condition"` when a system, room or seismic
+trigger matched, and `"occupancy"` when the rule fired on occupancy type
+alone. `is_verification_item` is True for the latter.
+
+An occupancy-only match means the engine has NOT established the condition the
+comment describes. RULE-008 asserts corridor clear widths this way: true of
+every hospital, measured on none of them. Reports, the CLI and generated
+comments must present these as points to verify, never as findings.
+`DecisionEngine.summary()` returns `findings` and `verification_items`
+separately; `by_severity` still covers every match, so the counts reconcile.
+
+When adding a rule, give it triggers as specific as its text claims. If the
+text names a room or a system, put that in `trigger_rooms` / `trigger_systems`.
+
 ### Document sufficiency gate
 
 `ProjectConditions.is_reviewable` is True only when at least

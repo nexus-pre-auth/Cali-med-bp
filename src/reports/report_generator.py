@@ -80,10 +80,13 @@ def render_text_report(
         v = ev.violation
         lines += [
             "",
-            f"[{i}] {_severity_bar(v.severity.value)}",
+            f"[{i}] {_severity_bar(v.severity.value)}"
+            + ("  [VERIFY — not evidenced by this document]"
+               if v.is_verification_item else ""),
             f"Rule     : {v.rule_id}",
             f"Discipline: {v.discipline}",
-            f"Trigger  : {v.trigger_condition}",
+            f"Trigger  : {v.trigger_condition}"
+            + ("  (occupancy only)" if v.is_verification_item else ""),
             "",
             "AHJ COMMENT:",
             ev.ahj_comment,
@@ -117,6 +120,18 @@ def render_json_report(
         "summary": {
             "total": len(enriched),
             "by_severity": {s.value: sum(1 for ev in enriched if ev.violation.severity.value == s.value) for s in Severity},
+            "findings": sum(1 for ev in enriched if not ev.violation.is_verification_item),
+            "verification_items": sum(1 for ev in enriched if ev.violation.is_verification_item),
+        },
+        "conditions": {
+            "established": conditions.established_signals,
+            "not_established": conditions.missing_signals,
+            "occupancy_type": conditions.occupancy_type,
+            "construction_type": conditions.construction_type,
+            "sprinklered": conditions.sprinklered,
+            "seismic_zone": conditions.seismic.seismic_zone,
+            "room_types": conditions.room_types,
+            "excluded_by_negation": conditions.raw_snippets.get("negated", []),
         },
         "violations": [
             {
@@ -124,6 +139,11 @@ def render_json_report(
                 "discipline": ev.violation.discipline,
                 "severity": ev.violation.severity.value,
                 "trigger_condition": ev.violation.trigger_condition,
+                # "condition" = grounded in a system/room/seismic trigger the
+                # document stated. "occupancy" = fired on occupancy alone, so
+                # it is a point to verify, not a finding to assert.
+                "basis": ev.violation.basis,
+                "is_verification_item": ev.violation.is_verification_item,
                 "ahj_comment": ev.ahj_comment,
                 "fix_instructions": ev.fix_instructions,
                 "citations": ev.citations,
