@@ -369,6 +369,37 @@ Edit the regex patterns in `src/parser/condition_extractor.py`:
 
 ---
 
+## Offering, cost and evidence
+
+`OFFERING.md` is the single source of truth for what is sold, what it costs to
+deliver, and what can be proven. Before stating any capability or number to a
+customer, check it there. If a claim is not in that file with evidence, it is
+not a claim we make.
+
+## Evaluation harness
+
+```bash
+python scripts/evaluate.py          # 16 labelled cases; exit 0 = no false positives
+python scripts/evaluate.py --quiet  # summary only
+```
+
+`eval/cases.json` holds labelled cases in four categories: `negative_control`
+(must stay silent), `sufficiency_gate` (must refuse), `negation` (must respect a
+stated absence), `positive` (must fire the named rules).
+
+**Expectations are written from the rule definitions in `data/hcai_rules.json`,
+not from observed engine output.** When the harness disagrees with the engine,
+investigate the engine — do not edit the expectation to match. Its first run
+found three real defects this way.
+
+Exit code is 0 only when there are no false positives and no sufficiency-gate
+errors, because those are the failures that cost credibility in front of a
+customer. Add a case whenever a new rule or extraction pattern lands.
+
+This measures engine behaviour against known inputs. It does **not** measure
+agreement with real HCAI reviewers, which needs real plan review correspondence.
+Never present a number from this harness as accuracy against HCAI.
+
 ## Testing
 
 ```bash

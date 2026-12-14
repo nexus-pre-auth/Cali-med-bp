@@ -1,0 +1,165 @@
+{
+  "_about": [
+    "Labelled evaluation cases for the HCAI compliance engine.",
+    "",
+    "Expectations are written from the rule definitions in data/hcai_rules.json —",
+    "what SHOULD happen given the stated conditions — not from observed engine",
+    "output. A disagreement between this file and the engine is a finding to",
+    "investigate, not a number to adjust.",
+    "",
+    "This measures engine behaviour against known inputs. It does NOT measure",
+    "agreement with real HCAI reviewers; that needs a corpus of real plan review",
+    "comments paired with the drawings that produced them. Do not quote results",
+    "from this harness as 'accuracy against HCAI'.",
+    "",
+    "Fields: id, category, text, expect_reviewable, expect_rules (must fire),",
+    "expect_absent (must NOT fire), note."
+  ],
+
+  "cases": [
+    {
+      "id": "neg-recipe",
+      "category": "negative_control",
+      "text": "Combine flour or butter. Bake for thirty minutes on the top shelf, then let it cool on the counter before serving.",
+      "expect_reviewable": false,
+      "expect_rules": [],
+      "expect_absent": ["RULE-002", "RULE-010"],
+      "note": "Ordinary prose. 'or'/'for' must not register an operating room."
+    },
+    {
+      "id": "neg-lease",
+      "category": "negative_control",
+      "text": "The tenant shall water the lawn and report any other damage to the property manager within ten days.",
+      "expect_reviewable": false,
+      "expect_rules": [],
+      "expect_absent": ["RULE-002", "RULE-010"],
+      "note": "'water'/'other' must not register an emergency room."
+    },
+    {
+      "id": "neg-news",
+      "category": "negative_control",
+      "text": "The clinic opened last spring in Los Angeles County. Hospital staff attended the ribbon cutting.",
+      "expect_reviewable": false,
+      "expect_rules": [],
+      "expect_absent": [],
+      "note": "Mentions a facility type but establishes no project conditions."
+    },
+    {
+      "id": "neg-code-reference",
+      "category": "negative_control",
+      "text": "See NFPA 101 for seismic design category D requirements as applied on other projects in the district.",
+      "expect_reviewable": false,
+      "expect_rules": [],
+      "expect_absent": [],
+      "note": "A reference to requirements elsewhere is not a project condition."
+    },
+    {
+      "id": "gate-occupancy-only",
+      "category": "sufficiency_gate",
+      "text": "Acute Care Hospital",
+      "expect_reviewable": false,
+      "expect_rules": [],
+      "expect_absent": ["RULE-008"],
+      "note": "One signal. Must not issue the corridor-width comment on this alone."
+    },
+    {
+      "id": "gate-rooms-only",
+      "category": "sufficiency_gate",
+      "text": "Isolation room shown on plan.",
+      "expect_reviewable": false,
+      "expect_rules": [],
+      "expect_absent": ["RULE-001"],
+      "note": "One signal. 'isolation room' must count as a room, not also a system."
+    },
+    {
+      "id": "pos-isolation",
+      "category": "positive",
+      "text": "Occupied Hospital renovation, Type I-A construction, fully sprinklered. Seismic Design Category D. New isolation room with negative pressure and HEPA filter on level 3.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-001", "RULE-003"],
+      "expect_absent": ["RULE-002"],
+      "note": "Isolation room present, no operating room mentioned."
+    },
+    {
+      "id": "pos-operating-room",
+      "category": "positive",
+      "text": "Occupied Hospital, Type I-A, fully sprinklered. Seismic Design Category D. Operating room 3 remodel with new scrub sinks and AHU serving the OR suite.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-002", "RULE-010", "RULE-003"],
+      "expect_absent": ["RULE-001"],
+      "note": "Operating room triggers both infection control and plumbing rules."
+    },
+    {
+      "id": "pos-essential-electrical",
+      "category": "positive",
+      "text": "Acute Care Hospital, Type I-A, fully sprinklered, Seismic Design Category D. New essential electrical system with generator and critical branch panelboard serving the ICU.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-004", "RULE-003"],
+      "expect_absent": [],
+      "note": "Essential electrical system explicitly present."
+    },
+    {
+      "id": "pos-medical-gas",
+      "category": "positive",
+      "text": "Ambulatory Surgery Center, Type II-B, fully sprinklered, Seismic Design Category D. Medical gas outlets, oxygen and vacuum piping in the procedure room.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-005", "RULE-002", "RULE-010", "RULE-003"],
+      "expect_absent": ["RULE-008"],
+      "note": "RULE-008 is hospital-only; an ASC must not draw it."
+    },
+    {
+      "id": "pos-sterile-processing",
+      "category": "positive",
+      "text": "Occupied Hospital, Type I-A, fully sprinklered, Seismic Design Category D. Sterile processing department remodel with new soiled utility room and exhaust.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-013", "RULE-003"],
+      "expect_absent": ["RULE-002"],
+      "note": "SPD and soiled utility present."
+    },
+    {
+      "id": "pos-seismic-only-category",
+      "category": "positive",
+      "text": "Medical Office Building, Type II-A, fully sprinklered. Seismic Design Category E, SDS = 1.45. New rooftop AHU with equipment anchorage and bracing.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-003"],
+      "expect_absent": ["RULE-008", "RULE-001"],
+      "note": "RULE-003 has no occupancy trigger, so it applies regardless of facility type."
+    },
+    {
+      "id": "negation-isolation",
+      "category": "negation",
+      "text": "Occupied Hospital, Type I-A, fully sprinklered, Seismic Design Category D. New AHU and VAV boxes serving the ICU. There is no isolation room on this level.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-007", "RULE-003"],
+      "expect_absent": ["RULE-001"],
+      "note": "Document is reviewable, but the isolation room is explicitly absent."
+    },
+    {
+      "id": "negation-scope-disclaimer",
+      "category": "negation",
+      "text": "Occupied Hospital, Type I-A, fully sprinklered, Seismic Design Category D. New AHU serving the ICU. Existing operating room to remain. Not in scope of this permit.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-007", "RULE-003"],
+      "expect_absent": ["RULE-002", "RULE-010"],
+      "note": "Trailing scope disclaimer must carry back to the operating room."
+    },
+    {
+      "id": "negation-nic",
+      "category": "negation",
+      "text": "Acute Care Hospital, Type I-A, fully sprinklered, Seismic Design Category D. New AHU serving the ICU. Medical gas piping N.I.C.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-007", "RULE-003"],
+      "expect_absent": ["RULE-005"],
+      "note": "N.I.C. must suppress the medical gas rule."
+    },
+    {
+      "id": "negation-both-present-and-absent",
+      "category": "negation",
+      "text": "Occupied Hospital, Type I-A, fully sprinklered, Seismic Design Category D. No isolation room on level 1. Level 2 includes a new isolation room with negative pressure.",
+      "expect_reviewable": true,
+      "expect_rules": ["RULE-001", "RULE-003"],
+      "expect_absent": [],
+      "note": "A confirmed presence elsewhere must outweigh the stated absence."
+    }
+  ]
+}

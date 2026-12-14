@@ -125,8 +125,12 @@ OCCUPANCY_PATTERNS = [
     (r"\brehabilitation\b", "Rehabilitation Facility"),
 ]
 
+# Drawings write the construction type as a bare "Type II-A" far more often than
+# as "Construction Type: II-A". Requiring the words "construction type" meant the
+# field was almost never extracted from real sheet text, which in turn starved the
+# sufficiency gate of a signal it should have had.
 CONSTRUCTION_TYPE_PATTERN = re.compile(
-    r"construction\s+type[:\s]+([IVX]+[\s\-][A-B])", re.I
+    r"\b(?:construction\s+)?type\s*[:\s]\s*([IVX]{1,3})\s*[-\s]\s*([AB])\b", re.I
 )
 NOT_SPRINKLERED_PATTERN = re.compile(
     r"(non[\s-]*sprinklered|not\s+sprinklered|unsprinklered|no\s+sprinkler)", re.I
@@ -134,14 +138,18 @@ NOT_SPRINKLERED_PATTERN = re.compile(
 SPRINKLER_PATTERN = re.compile(
     r"(fully?\s+sprinklered|NFPA\s+13\b|automatic\s+sprinkler)", re.I
 )
-HEIGHT_PATTERN = re.compile(r"building\s+height[:\s]+([\d.]+)\s*(?:ft|feet)", re.I)
+HEIGHT_PATTERN = re.compile(r"building\s+height[:=\s]+(\d+(?:\.\d+)?)\s*(?:ft|feet)", re.I)
 STORIES_PATTERN = re.compile(r"(\d+)[\s-]+stor(?:y|ies)\s+(?:above\s+grade)?", re.I)
 BEDS_PATTERN = re.compile(r"(?:(\d+)[\s-]+(?:licensed\s+)?beds?|(?:licensed\s+)?beds?[:\s]+(\d+))", re.I)
 
 SEISMIC_ZONE_PATTERN = re.compile(r"seismic\s+(?:design\s+)?(?:category|zone)[:\s]+([A-F])", re.I)
-SDS_PATTERN = re.compile(r"S[Dd][Ss][:\s]*([\d.]+)", re.I)
-SD1_PATTERN = re.compile(r"S[Dd]1[:\s]*([\d.]+)", re.I)
-IP_PATTERN = re.compile(r"I[Pp][:\s]*([\d.]+)", re.I)
+# Separators must include "=", because schedules and general notes write
+# "SDS = 1.45" as often as "SDS: 1.45". The leading \b matters too: without it
+# IP_PATTERN matched the "ip" inside "equip 1.0" and set an importance factor
+# from a pipe schedule.
+SDS_PATTERN = re.compile(r"\bS[Dd][Ss]\s*[:=]?\s*(\d+(?:\.\d+)?)", re.I)
+SD1_PATTERN = re.compile(r"\bS[Dd]1\s*[:=]?\s*(\d+(?:\.\d+)?)", re.I)
+IP_PATTERN = re.compile(r"\bI[Pp]\s*[:=]?\s*(\d+(?:\.\d+)?)", re.I)
 SITE_CLASS_PATTERN = re.compile(r"site\s+class[:\s]+([A-F])", re.I)
 
 HVAC_KEYWORDS = [
@@ -373,7 +381,8 @@ class ConditionExtractor:
     def _extract_construction(self, text: str, c: ProjectConditions) -> None:
         m = CONSTRUCTION_TYPE_PATTERN.search(text)
         if m:
-            c.construction_type = m.group(1).strip()
+            # Normalise "II a", "II - A" and "II-A" to a single canonical form.
+            c.construction_type = f"Type {m.group(1).upper()}-{m.group(2).upper()}"
 
         # Check the negative first: "non-sprinklered" also contains "sprinkler".
         if NOT_SPRINKLERED_PATTERN.search(text):
@@ -389,23 +398,32 @@ class ConditionExtractor:
         if m:
             c.stories_above_grade = int(m.group(1))
 
+    @staticmethod
+    def _number(pattern: re.Pattern, text: str) -> Optional[float]:
+        """
+        Parse one numeric field, returning None rather than raising.
+
+        A malformed capture must never abort a review: an unparseable seismic
+        value is a missing condition, which the sufficiency gate already knows
+        how to handle, not a crash.
+        """
+        m = pattern.search(text)
+        if not m:
+            return None
+        try:
+            return float(m.group(1))
+        except (TypeError, ValueError):
+            return None
+
     def _extract_seismic(self, text: str, c: ProjectConditions) -> None:
         s = c.seismic
         m = SEISMIC_ZONE_PATTERN.search(text)
         if m:
             s.seismic_zone = m.group(1).upper()
 
-        m = SDS_PATTERN.search(text)
-        if m:
-            s.sds = float(m.group(1))
-
-        m = SD1_PATTERN.search(text)
-        if m:
-            s.sd1 = float(m.group(1))
-
-        m = IP_PATTERN.search(text)
-        if m:
-            s.importance_factor = float(m.group(1))
+        s.sds = self._number(SDS_PATTERN, text)
+        s.sd1 = self._number(SD1_PATTERN, text)
+        s.importance_factor = self._number(IP_PATTERN, text)
 
         m = SITE_CLASS_PATTERN.search(text)
         if m:

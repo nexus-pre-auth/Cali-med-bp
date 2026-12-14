@@ -75,3 +75,11 @@ jobs:
         env:
           # Tests use template fallback mode — no API key needed
           ANTHROPIC_API_KEY: ""
+
+      # Fails the build on any false positive or sufficiency-gate error. These
+      # are the defects that cost credibility in front of a customer, so they
+      # block a merge rather than being advisory.
+      - name: Engine behaviour evaluation
+        run: python scripts/evaluate.py
+        env:
+          ANTHROPIC_API_KEY: ""

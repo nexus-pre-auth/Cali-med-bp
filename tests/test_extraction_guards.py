@@ -248,3 +248,49 @@ def test_summary_separates_findings_from_verification_items():
     assert s["findings"] + s["verification_items"] == s["total"]
     assert sum(s["by_severity"].values()) == s["total"]
     assert s["verification_items"] >= 1
+
+
+# --------------------------------------------------------------------------
+# 7. Numeric and construction-type parsing
+# --------------------------------------------------------------------------
+#
+# Found by scripts/evaluate.py: a legitimate drawing set was refused review
+# because neither its construction type nor its SDS value parsed.
+
+@pytest.mark.parametrize("text,expected", [
+    ("Medical Office Building, Type II-A, fully sprinklered.", "Type II-A"),
+    ("Construction Type: I-A.", "Type I-A"),
+    ("Occupied Hospital, Type I-A construction", "Type I-A"),
+    ("Type III - B building.", "Type III-B"),
+    ("No construction type stated here.", None),
+])
+def test_construction_type_parsing(text, expected):
+    """Drawings write a bare "Type II-A" far more often than "Construction Type:"."""
+    assert _extract(text).construction_type == expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Seismic Design Category E, SDS = 1.45.", 1.45),
+    ("SDS: 1.2.", 1.2),
+    ("SDS=0.9", 0.9),
+    ("No seismic values given.", None),
+])
+def test_sds_parsing_handles_equals_and_trailing_period(text, expected):
+    """
+    "[\\d.]+" swallowed the sentence-ending period, so float("1.45.") raised an
+    unhandled ValueError that aborted the whole review.
+    """
+    assert _extract(text).seismic.sds == expected
+
+
+def test_importance_factor_requires_a_word_boundary():
+    """IP_PATTERN matched the "ip" inside "equip 1.0" and set Ip from a pipe note."""
+    assert _extract("New equip 1.0 and pipe racks only.").seismic.importance_factor is None
+    assert _extract("Ip = 1.5 for this component.").seismic.importance_factor == 1.5
+
+
+def test_a_malformed_number_does_not_abort_the_review():
+    """An unparseable value is a missing condition, never a crash."""
+    c = _extract("SDS = . and SD1 = .. with Ip = ...")
+    assert c.seismic.sds is None
+    assert c.seismic.sd1 is None
