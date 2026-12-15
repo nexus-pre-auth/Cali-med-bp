@@ -82,9 +82,9 @@ Price against hours and value, never against compute.
 
 ## 4. What we offer
 
-Structure follows the Dec 2026 decision: free pilot → per-project fee →
-recurring per-facility subscription. **Figures carried from the existing pricing
-decision — confirm before quoting.**
+Structure follows the Dec 2026 decision: free pilot → per-submittal fee →
+recurring per-facility subscription. **`PRICING.md` is the decided model;
+quote with `scripts/quote.py`, never from memory.**
 
 ### Tier 0 — Pilot · no cost · 30 days · one project
 
@@ -103,13 +103,16 @@ the output; we do not ship unreviewed machine comments.
 - Deliverable: comment sheet by discipline, each item citing its code reference,
   with evidenced findings separated from items to verify.
 - Scope: structural, geotechnical and MEP basics. State the coverage gap up front.
-- Indicative: **$12K / $28K / $75K / custom** by facility count and initiative count.
+- Priced per submittal: **$2,500** base, +$750/discipline, +$500 per 50 sheets,
+  +50% rush, **$1,500 floor**. Typical engagement **$5,000**.
+- See `PRICING.md` for the decided model and `scripts/quote.py` for the quote.
 
 ### Tier 2 — Ongoing · per facility · annual
 
 Keeps the workspace, evidence and audit trail live between surveys and projects.
 
-- Indicative: recurring monthly per facility, billed annually.
+- **$18,000 per facility per year** (1–3 facilities), **$15,000** at 4+.
+  Includes 4 reviews per facility per year. See `PRICING.md`.
 
 **Not offered, and do not sell:** waiver probability, compliance certification,
 any accuracy figure, architectural or FLS review.

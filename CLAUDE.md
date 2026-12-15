@@ -376,6 +376,26 @@ deliver, and what can be proven. Before stating any capability or number to a
 customer, check it there. If a claim is not in that file with evidence, it is
 not a claim we make.
 
+## Pricing
+
+`PRICING.md` is the decided pricing model. `scripts/quote.py` is its canonical
+arithmetic, and `tools/quote-calculator.html` is the same maths as a page for
+use on a call.
+
+```bash
+python scripts/quote.py -d 3 -s 120            # typical engagement -> $5,000
+python scripts/quote.py -d 3 -s 120 --rush -c 6
+python scripts/quote.py --owner-facilities 5   # -> $75,000/yr
+```
+
+**If PRICING.md and the calculator disagree, PRICING.md is the decision and the
+code is the bug.** `tests/test_quote.py` asserts every worked example published
+in PRICING.md against the module, so drift fails the build. Changing a rate
+means editing the constants, the document and the tests in one commit.
+
+A quote given to a customer must still be reproducible months later — that is
+why the arithmetic is in version control rather than in a spreadsheet.
+
 ## Evaluation harness
 
 ```bash

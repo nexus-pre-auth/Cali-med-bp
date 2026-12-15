@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedBlueprints — Quote Calculator</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1:#ffffff; --surface-2:#f7f8f7; --line:#e2e5e3;
+    --text-1:#191919; --text-2:#666666; --accent:#257de0; --accent-ink:#14538f;
+    --warn-bg:#fdf3e7; --warn-ink:#8e4615;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-1:#191919; --surface-2:#202020; --line:#333333;
+      --text-1:#efefef; --text-2:#9c9c9c; --accent:#338ced; --accent-ink:#8cc0f5;
+      --warn-bg:#2a1f14; --warn-ink:#e0a366;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--surface-1);color:var(--text-1);
+       font:16px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       -webkit-font-smoothing:antialiased}
+  .wrap{max-width:620px;margin:0 auto;padding:28px 20px 56px}
+  h1{font-size:24px;margin:0 0 4px;letter-spacing:-.01em}
+  .sub{color:var(--text-2);font-size:14px;margin:0 0 24px}
+  .tabs{display:flex;gap:6px;margin-bottom:22px}
+  .tabs button{flex:1;padding:10px;font:inherit;font-size:14px;font-weight:600;
+    background:var(--surface-2);color:var(--text-2);border:1px solid var(--line);
+    border-radius:8px;cursor:pointer}
+  .tabs button[aria-selected="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .field{margin-bottom:18px}
+  label{display:block;font-size:13px;font-weight:600;letter-spacing:.03em;
+        text-transform:uppercase;color:var(--text-2);margin-bottom:7px}
+  input[type=number],select{width:100%;padding:11px 12px;font:inherit;
+    background:var(--surface-1);color:var(--text-1);
+    border:1px solid var(--line);border-radius:8px}
+  .row{display:flex;gap:12px}.row>*{flex:1}
+  .check{display:flex;align-items:center;gap:10px;padding:11px 12px;
+    border:1px solid var(--line);border-radius:8px;background:var(--surface-2);cursor:pointer}
+  .check input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+  .check span{font-size:15px}
+  .out{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:24px}
+  .quote{background:var(--accent);color:#fff;padding:22px;text-align:center}
+  .quote .n{font-size:44px;font-weight:700;line-height:1;letter-spacing:-.02em;
+            font-variant-numeric:tabular-nums}
+  .quote .l{font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.92;margin-top:7px}
+  table{width:100%;border-collapse:collapse}
+  td{padding:10px 18px;border-bottom:1px solid var(--line);font-size:14.5px}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td.muted,td.muted+td{color:var(--text-2);font-weight:400}
+  .flag{background:var(--warn-bg);color:var(--warn-ink);padding:11px 18px;
+        font-size:14px;border-bottom:1px solid var(--line)}
+  .rules{margin-top:26px;background:var(--surface-2);border:1px solid var(--line);
+         border-radius:10px;padding:16px 18px}
+  .rules h2{font-size:12px;letter-spacing:.1em;text-transform:uppercase;
+            color:var(--text-2);margin:0 0 10px}
+  .rules ul{margin:0;padding-left:18px;font-size:14px;color:var(--text-2)}
+  .rules li{margin-bottom:7px}
+  .rules b{color:var(--text-1)}
+  footer{margin-top:22px;font-size:12.5px;color:var(--text-2);text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Quote calculator</h1>
+  <p class="sub">Pre-submittal review pricing. Run this rather than quoting from memory.</p>
+
+  <div class="tabs" role="tablist">
+    <button id="tab-review" role="tab" aria-selected="true">Per submittal</button>
+    <button id="tab-owner" role="tab" aria-selected="false">Owner programme</button>
+  </div>
+
+  <!-- Tier 1 / 2 -->
+  <div id="panel-review">
+    <div class="row">
+      <div class="field">
+        <label for="disc">Disciplines</label>
+        <input id="disc" type="number" min="1" max="12" step="1" value="3">
+      </div>
+      <div class="field">
+        <label for="sheets">Sheets</label>
+        <input id="sheets" type="number" min="1" max="2000" step="5" value="120">
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="commit">Annual commitment</label>
+      <select id="commit">
+        <option value="0">Pay as you go — no discount</option>
+        <option value="6">6+ submittals / year — 15% off</option>
+        <option value="12">12+ submittals / year — 25% off</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="check" for="rush">
+        <input id="rush" type="checkbox">
+        <span>Rush — delivered under 5 business days (+50%)</span>
+      </label>
+    </div>
+
+    <div class="out">
+      <div class="quote"><div class="n" id="q-price">$5,000</div><div class="l">Quote this submittal</div></div>
+      <div id="q-flag" class="flag" hidden></div>
+      <table>
+        <tr><td>Base — 1 discipline, up to 50 sheets</td><td>$2,500</td></tr>
+        <tr><td id="q-disc-l">Additional disciplines</td><td id="q-disc">—</td></tr>
+        <tr><td id="q-sheet-l">Additional sheet blocks</td><td id="q-sheet">—</td></tr>
+        <tr><td>Rush</td><td id="q-rush">—</td></tr>
+        <tr><td>Commitment discount</td><td id="q-disco">—</td></tr>
+        <tr><td class="muted">Our hours</td><td id="q-hours">5.0</td></tr>
+        <tr><td class="muted">Effective rate</td><td id="q-rate">$1,000/hr</td></tr>
+        <tr><td class="muted">Compute cost</td><td>$0.06</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tier 3 -->
+  <div id="panel-owner" hidden>
+    <div class="field">
+      <label for="fac">Facilities</label>
+      <input id="fac" type="number" min="1" max="60" step="1" value="4">
+    </div>
+    <div class="out">
+      <div class="quote"><div class="n" id="o-total">$60,000</div><div class="l">Per year</div></div>
+      <table>
+        <tr><td>Rate per facility / year</td><td id="o-per">$15,000</td></tr>
+        <tr><td>Included reviews</td><td id="o-inc">16</td></tr>
+        <tr><td>Additional reviews</td><td>Tier 1 less 25%</td></tr>
+        <tr><td class="muted">Volume rate applies at</td><td>4+ facilities</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="rules">
+    <h2>Before you send it</h2>
+    <ul>
+      <li><b>State the coverage gap.</b> Structural, geotechnical and MEP basics. No architectural, no fire &amp; life safety.</li>
+      <li><b>Sell the avoided back-check cycle</b>, never our hours.</li>
+      <li><b>Discount the structure, not the price.</b> If they push, move them to an annual commitment at the published 15% or 25%.</li>
+      <li><b>A discipline added later is +$750.</b> Say so when quoting.</li>
+      <li><b>Never below the $1,500 floor.</b> Below it, run a free calibration review instead and get the ground truth.</li>
+      <li><b>Never quote accuracy.</b> It is unmeasured until pilot data exists.</li>
+    </ul>
+  </div>
+
+  <footer>Mirrors <code>scripts/quote.py</code> · decided in <code>PRICING.md</code></footer>
+</div>
+
+<script>
+(function () {
+  // Keep in step with scripts/quote.py — PRICING.md is the decision.
+  var BASE = 2500, PER_DISC = 750, PER_BLOCK = 500, SHEETS_PER_BLOCK = 50,
+      RUSH = 1.5, FLOOR = 1500,
+      OWNER = 18000, OWNER_VOL = 15000, OWNER_THRESHOLD = 4, OWNER_INCLUDED = 4,
+      BASE_H = 2.0, H_DISC = 0.5, H_BLOCK = 1.0;
+
+  function money(n) {
+    return '$' + Math.round(n).toLocaleString('en-US');
+  }
+  function blocks(sheets) {
+    return Math.max(0, Math.ceil(Math.max(sheets, 1) / SHEETS_PER_BLOCK) - 1);
+  }
+  function $(id) { return document.getElementById(id); }
+
+  function renderReview() {
+    var d = Math.max(1, parseInt($('disc').value || '1', 10)),
+        s = Math.max(1, parseInt($('sheets').value || '1', 10)),
+        rush = $('rush').checked,
+        commit = parseInt($('commit').value || '0', 10);
+
+    var extraD = d - 1, b = blocks(s),
+        discAmt = PER_DISC * extraD, blockAmt = PER_BLOCK * b,
+        subtotal = BASE + discAmt + blockAmt,
+        rushAmt = rush ? subtotal * (RUSH - 1) : 0;
+    subtotal += rushAmt;
+
+    var rate = commit >= 12 ? 0.25 : (commit >= 6 ? 0.15 : 0),
+        discoAmt = subtotal * rate,
+        price = subtotal - discoAmt,
+        floored = price < FLOOR;
+    if (floored) price = FLOOR;
+
+    var hours = BASE_H + H_DISC * extraD + H_BLOCK * b;
+
+    $('q-price').textContent = money(price);
+    $('q-disc-l').textContent = 'Additional disciplines' + (extraD ? ' (' + extraD + ')' : '');
+    $('q-disc').textContent = extraD ? money(discAmt) : '—';
+    $('q-sheet-l').textContent = 'Additional sheet blocks' + (b ? ' (' + b + ')' : '');
+    $('q-sheet').textContent = b ? money(blockAmt) : '—';
+    $('q-rush').textContent = rush ? '+' + money(rushAmt) : '—';
+    $('q-disco').textContent = rate ? '−' + money(discoAmt) + ' (' + (rate * 100) + '%)' : '—';
+    $('q-hours').textContent = hours.toFixed(1);
+    $('q-rate').textContent = money(price / hours) + '/hr';
+
+    var flag = $('q-flag');
+    if (floored) {
+      flag.textContent = 'Raised to the ' + money(FLOOR) + ' floor. At this scope, a free calibration review buys more than the fee does.';
+      flag.hidden = false;
+    } else {
+      flag.hidden = true;
+    }
+  }
+
+  function renderOwner() {
+    var f = Math.max(1, parseInt($('fac').value || '1', 10)),
+        per = f >= OWNER_THRESHOLD ? OWNER_VOL : OWNER;
+    $('o-total').textContent = money(per * f);
+    $('o-per').textContent = money(per);
+    $('o-inc').textContent = String(OWNER_INCLUDED * f);
+  }
+
+  ['disc', 'sheets', 'rush', 'commit'].forEach(function (id) {
+    $(id).addEventListener('input', renderReview);
+    $(id).addEventListener('change', renderReview);
+  });
+  $('fac').addEventListener('input', renderOwner);
+
+  function select(which) {
+    var isReview = which === 'review';
+    $('tab-review').setAttribute('aria-selected', String(isReview));
+    $('tab-owner').setAttribute('aria-selected', String(!isReview));
+    $('panel-review').hidden = !isReview;
+    $('panel-owner').hidden = isReview;
+  }
+  $('tab-review').addEventListener('click', function () { select('review'); });
+  $('tab-owner').addEventListener('click', function () { select('owner'); });
+
+  renderReview();
+  renderOwner();
+})();
+</script>
+</body>
+</html>
