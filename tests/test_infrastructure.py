@@ -170,6 +170,38 @@ def test_third_party_warnings_are_never_filtered(logger_name):
     assert logging_config._NoiseFilter().filter(record) is True
 
 
+# "msg" and "logger" are not in this list: logging itself rejects an extra that
+# collides with a real LogRecord attribute ("Attempt to overwrite 'msg' in
+# LogRecord"), so those cannot be forged through extra at all. "level" can be,
+# because logging stores severity as "levelname" and leaves "level" free.
+@pytest.mark.parametrize("owned", ["level", "ts", "request_id", "exception"])
+def test_an_extra_cannot_forge_a_field_the_formatter_owns(owned):
+    """extra={"level": "critical"} on an INFO record once rendered as critical."""
+    record = logging.LogRecord("hcai.test", logging.INFO, __file__, 1, "real", (), None)
+    setattr(record, owned, "critical")
+    payload = json.loads(logging_config.JsonFormatter().format(record))
+    assert payload["level"] == "INFO"
+    assert payload["logger"] == "hcai.test"
+    assert payload["msg"] == "real"
+    # The caller's value is preserved rather than dropped.
+    assert payload[f"ctx_{owned}"] == "critical"
+
+
+def test_logging_rejects_an_extra_that_shadows_a_record_attribute():
+    """The library's own guard, relied on above — assert it rather than assume."""
+    logging_config.configure("INFO", "json")
+    with pytest.raises(KeyError):
+        logging.getLogger("hcai.test").info("x", extra={"msg": "forged"})
+
+
+def test_ordinary_extras_keep_their_key():
+    record = logging.LogRecord("hcai.test", logging.INFO, __file__, 1, "x", (), None)
+    record.alert_level = "warning"
+    payload = json.loads(logging_config.JsonFormatter().format(record))
+    assert payload["alert_level"] == "warning"
+    assert "ctx_alert_level" not in payload
+
+
 def test_application_records_are_never_filtered():
     record = logging.LogRecord("hcai.app", logging.INFO, __file__, 1, "mine", (), None)
     assert logging_config._NoiseFilter().filter(record) is True

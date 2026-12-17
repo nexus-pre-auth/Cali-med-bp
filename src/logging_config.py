@@ -35,6 +35,10 @@ _STANDARD = frozenset(vars(logging.LogRecord("", 0, "", 0, "", (), None)).keys()
     "asctime", "message", "taskName",
 }
 
+# Keys this formatter writes itself. An extra using one of these is re-keyed
+# with a ctx_ prefix so it cannot forge a timestamp, severity or logger name.
+_OWNED = frozenset({"ts", "level", "logger", "msg", "request_id", "exception"})
+
 
 class JsonFormatter(logging.Formatter):
     """One JSON object per line."""
@@ -55,11 +59,20 @@ class JsonFormatter(logging.Formatter):
             payload["exception"] = self.formatException(record.exc_info)
 
         # Structured context passed as logger.info("...", extra={"rule_id": ...})
+        #
+        # An extra may NOT overwrite a field this formatter owns. logging does
+        # not reserve "level", so extra={"level": "critical"} on an INFO record
+        # rendered that record as critical — a severity an aggregator would act
+        # on, invented by a caller describing something else. A colliding key
+        # is kept under a ctx_ prefix rather than dropped, so no context is
+        # lost and the real severity still wins.
         for key, value in record.__dict__.items():
-            if key not in _STANDARD and not key.startswith("_"):
-                payload[key] = value if isinstance(
-                    value, (str, int, float, bool, type(None))
-                ) else str(value)
+            if key in _STANDARD or key.startswith("_"):
+                continue
+            safe = f"ctx_{key}" if key in _OWNED else key
+            payload[safe] = value if isinstance(
+                value, (str, int, float, bool, type(None))
+            ) else str(value)
 
         return json.dumps(payload, ensure_ascii=False, default=str)
 

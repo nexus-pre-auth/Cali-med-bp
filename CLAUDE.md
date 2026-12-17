@@ -444,9 +444,21 @@ filesystem, or a read-only root makes even `--help` a traceback.
 `src/logging_config.py` emits JSON to stdout with a request id on a contextvar.
 Third-party chatter is filtered by **prefix, not exact name** — httpx 0.29
 registers both `httpx` and `httpx2`, and an exact-name list misses the second.
-Warnings from those libraries are never filtered. New code uses
-`get_logger(__name__)`; the remaining `print()` calls in `src/` predate this and
-should migrate.
+Warnings from those libraries are never filtered. Every module logs through
+`get_logger(__name__)`.
+
+**An `extra` key may not shadow a field the formatter owns** (`ts`, `level`,
+`logger`, `msg`, `request_id`, `exception`). `logging` does not reserve
+`level` — it stores severity as `levelname` — so `extra={"level": "critical"}`
+on an INFO record rendered that record as critical, a severity an aggregator
+would page on, invented by a caller describing something else. Colliding keys
+are re-keyed with a `ctx_` prefix so no context is lost and the real severity
+wins. Name alert severities `alert_level`.
+
+The only surviving `print()` calls in `src/` are in
+`BatchSummary.print_summary()`, which is user-facing CLI output, not a log.
+Operational lines in the same file (start, per-file error, progress) are logs.
+Do not convert `print_summary()`; do not add `print()` anywhere else.
 
 `src/health.py` is deliberately separate from `src/app_factory.py` and imports
 no web framework, so `doctor` runs with FastAPI absent. A missing vector index

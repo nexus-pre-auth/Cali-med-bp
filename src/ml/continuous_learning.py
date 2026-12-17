@@ -20,6 +20,11 @@ except ImportError:
 
 from src.feedback.processor import FeedbackProcessor
 from src.ml.alerting import AlertManager
+
+from src.logging_config import get_logger
+
+log = get_logger(__name__)
+
 from src.ml.trainer import ModelTrainer
 
 
@@ -54,7 +59,8 @@ class ContinuousLearningPipeline:
     def start(self) -> None:
         """Register all scheduled jobs and start the scheduler."""
         if not HAS_SCHEDULER:
-            print("[ContinuousLearning] apscheduler not installed; pipeline disabled.")
+            log.warning("continuous learning disabled: APScheduler is not installed "
+                        "(pip install -r requirements-ml.txt)")
             return
 
         self.scheduler.add_job(
@@ -87,12 +93,12 @@ class ContinuousLearningPipeline:
         )
 
         self.scheduler.start()
-        print("[ContinuousLearning] Pipeline started.")
+        log.info("continuous learning pipeline started")
 
     def stop(self) -> None:
         if self.scheduler and self.scheduler.running:
             self.scheduler.shutdown()
-            print("[ContinuousLearning] Pipeline stopped.")
+            log.info("continuous learning pipeline stopped")
 
     # ------------------------------------------------------------------
     # Scheduled jobs
@@ -100,16 +106,15 @@ class ContinuousLearningPipeline:
 
     async def daily_retraining(self) -> None:
         """Incremental retrain if enough fresh feedback has arrived today."""
-        print(f"[{datetime.now().isoformat()}] Daily retraining check...")
+        log.info("daily retraining check")
         new_count = await self._count_new_feedback(days=1)
 
         if new_count >= self.DAILY_FEEDBACK_THRESHOLD:
             await self.model_trainer.trigger_retraining("daily_schedule")
         else:
-            print(
-                f"[ContinuousLearning] Skipping daily retrain: "
-                f"{new_count}/{self.DAILY_FEEDBACK_THRESHOLD} required."
-            )
+            log.info("skipping daily retrain: not enough new feedback",
+                     extra={"new_feedback": new_count,
+                            "required": self.DAILY_FEEDBACK_THRESHOLD})
             if new_count < self.DAILY_FEEDBACK_THRESHOLD // 2:
                 await self.alert_manager.alert_low_feedback_volume(
                     new_count, self.DAILY_FEEDBACK_THRESHOLD
@@ -117,7 +122,7 @@ class ContinuousLearningPipeline:
 
     async def weekly_deep_retraining(self) -> None:
         """Full retrain over all available data every Sunday."""
-        print(f"[{datetime.now().isoformat()}] Weekly deep retraining...")
+        log.info("weekly deep retraining")
         await self.model_trainer.trigger_retraining("weekly_schedule")
         await self._ab_test_models()
 
@@ -127,7 +132,7 @@ class ContinuousLearningPipeline:
         avg_f1  = metrics["violation_detection"]["average_f1"]
 
         if avg_f1 < self.F1_ALERT_THRESHOLD and avg_f1 > 0:
-            print(f"[ContinuousLearning] ALERT — avg F1 {avg_f1:.3f} below threshold.")
+            log.warning("average F1 below threshold", extra={"avg_f1": round(avg_f1, 3)})
             await self.alert_manager.alert_performance_degradation(avg_f1, self.F1_ALERT_THRESHOLD)
             await self._trigger_emergency_retraining()
 
@@ -153,7 +158,7 @@ class ContinuousLearningPipeline:
         )
 
     async def _trigger_emergency_retraining(self) -> None:
-        print("[ContinuousLearning] Emergency retraining triggered.")
+        log.warning("emergency retraining triggered")
         await self.model_trainer.trigger_retraining("emergency_degradation")
 
     async def _ab_test_models(self) -> None:

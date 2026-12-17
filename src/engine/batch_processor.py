@@ -21,6 +21,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from src.logging_config import get_logger
+
+log = get_logger(__name__)
+
+
 import config
 
 
@@ -82,7 +87,8 @@ class BatchProcessor:
         if not pdf_files:
             raise ValueError(f"No PDF files found in {input_dir}")
 
-        print(f"[BatchProcessor] Starting batch review: {len(pdf_files)} files, {self.max_workers} workers")
+        log.info("starting batch review",
+                 extra={"files": len(pdf_files), "workers": self.max_workers})
         started_at = datetime.now()
 
         # Fan out — process files in chunks to bound memory usage
@@ -101,9 +107,10 @@ class BatchProcessor:
             ]
             chunk_results = await asyncio.gather(*tasks, return_exceptions=False)
             all_results.extend(chunk_results)
-            print(
-                f"[BatchProcessor] Progress: {min(i + chunk_size, len(pdf_files))}/{len(pdf_files)} files"
-            )
+            log.info("batch progress", extra={
+                "completed": min(i + chunk_size, len(pdf_files)),
+                "total": len(pdf_files),
+            })
 
         elapsed = (datetime.now() - started_at).total_seconds()
         return BatchSummary(all_results, elapsed)
@@ -183,7 +190,8 @@ class BatchProcessor:
         except Exception as exc:
             result.success = False
             result.error   = f"{type(exc).__name__}: {exc}"
-            print(f"[BatchProcessor] ERROR — {file_path.name}: {result.error}")
+            log.error("batch review failed for a file",
+                      extra={"file": file_path.name, "error": result.error})
 
         result.duration_seconds = (datetime.now() - t0).total_seconds()
         return result

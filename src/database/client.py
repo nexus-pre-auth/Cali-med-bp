@@ -17,6 +17,11 @@ from __future__ import annotations
 import os
 from typing import Optional
 
+from src.logging_config import get_logger
+
+log = get_logger(__name__)
+
+
 HAS_SUPABASE = False
 _client = None
 
@@ -39,9 +44,10 @@ def get_supabase():
         from supabase import create_client
         _client = create_client(url, key)
         HAS_SUPABASE = True
-        print("[Supabase] Connected.")
+        log.info("connected to Supabase")
     except Exception as exc:
-        print(f"[Supabase] Connection failed — falling back to file storage. ({exc})")
+        log.exception("Supabase connection failed; falling back to file storage",
+                      extra={"error": str(exc)})
         _client = None
 
     return _client
