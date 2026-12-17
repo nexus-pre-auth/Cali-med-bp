@@ -420,6 +420,58 @@ This measures engine behaviour against known inputs. It does **not** measure
 agreement with real HCAI reviewers, which needs real plan review correspondence.
 Never present a number from this harness as accuracy against HCAI.
 
+## Configuration, logging and health
+
+`src/settings.py` is the only place the environment is read into typed values.
+It has **no side effects at import**: nothing is created, nothing is coerced
+that could raise. `problems(mode)` returns every fault at once rather than the
+first; `require(mode)` raises `SettingsError` naming them; `redacted()` renders
+the whole configuration with secrets as `set (N chars)`, so it is safe to paste
+into a support thread.
+
+CLI mode is permissive on purpose — template fallback with no API key is a
+documented feature. **Server mode refuses to run with no persistence
+configured** unless `ALLOW_LOCAL_STORE_FALLBACK=1` states explicitly that state
+goes to a container filesystem and is lost on redeploy. Accepting a submission
+and silently dropping it is the failure this prevents; do not reintroduce a
+default that makes it quiet again.
+
+`config.py` must keep creating nothing at import. Directory creation lives with
+the writers (`ReportWriter.__init__`), and a malformed integer falls back via
+`_int_env` and is reported by `doctor`. Importing a module must not touch the
+filesystem, or a read-only root makes even `--help` a traceback.
+
+`src/logging_config.py` emits JSON to stdout with a request id on a contextvar.
+Third-party chatter is filtered by **prefix, not exact name** — httpx 0.29
+registers both `httpx` and `httpx2`, and an exact-name list misses the second.
+Warnings from those libraries are never filtered. New code uses
+`get_logger(__name__)`; the remaining `print()` calls in `src/` predate this and
+should migrate.
+
+`src/health.py` is deliberately separate from `src/app_factory.py` and imports
+no web framework, so `doctor` runs with FastAPI absent. A missing vector index
+is **degraded, not fatal** (generation falls back to templates); missing rules
+are fatal. `/healthz` touches no dependency; `/readyz` returns 503 when not
+ready.
+
+### The dependency layering is an invariant, not a preference
+
+`requirements.txt` is the core layer. The CLI must keep running with fastapi,
+chromadb, sentence-transformers, sklearn and joblib all absent — the `cli-core`
+CI job asserts none of them is importable and then runs a real review.
+
+This is enforced because it already broke once: `src/ml/trainer.py` imported
+`joblib` unguarded while guarding sklearn, and `feedback_endpoints` imports
+`ModelTrainer` at module scope, so the whole API refused to boot without the ML
+layer. **Guard optional imports in the same `try` block as the layer they ship
+with**, and keep heavy imports out of module scope in anything the server
+imports at startup.
+
+Pins in these files are versions that were actually tested. Do not pin a
+version that has not been run; keep a floor instead. `supabase` constrains
+`httpx>=0.26,<0.29`, so pinning httpx above that makes the web and dev layers
+unresolvable together.
+
 ## Testing
 
 ```bash

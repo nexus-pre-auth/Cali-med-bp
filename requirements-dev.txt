@@ -3,6 +3,10 @@
 -r requirements-ml.txt
 
 pytest>=8.0.0
-httpx==0.29.0                # verified — fastapi TestClient needs it
+# fastapi's TestClient needs httpx. The upper bound is NOT ours: supabase
+# requires httpx>=0.26,<0.29, so pinning 0.29 made the web+dev layers
+# unresolvable together. Testing against a version the deployed service cannot
+# install is worse than not pinning it.
+httpx>=0.26,<0.29
 flake8>=7.0.0
 pip-audit>=2.7.0

@@ -110,12 +110,73 @@ Raw Project Drawings & Specs (PDF/DWG)
 git clone <repo-url>
 cd Cali-med-bp
 
-# Install dependencies
+# The CLI needs only the core layer
 pip install -r requirements.txt
 
 # Set your Anthropic API key (optional — fallback mode available without it)
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
+
+Dependencies are layered, because the CLI genuinely does not need the web
+server, the ML pipeline or the vector store — CI proves that by running a real
+review with none of them installed:
+
+| File | Adds | Needed for |
+|---|---|---|
+| `requirements.txt` | core | `review`, `demo`, `batch`, `validate`, `doctor` |
+| `requirements-web.txt` | FastAPI, Supabase | `serve`, `asgi:app` |
+| `requirements-ml.txt` | scikit-learn, pandas | retraining jobs |
+| `requirements-rag.txt` | ChromaDB, torch (~1.2 GB) | `index-kb`, retrieval |
+| `requirements-dev.txt` | pytest, flake8, pip-audit | tests and lint |
+
+Python 3.12 or newer is required for the ML layer (numpy 2.5.3 requires it).
+The core CLI also runs on 3.11.
+
+Without the RAG layer the knowledge base reports a **degraded** — not failed —
+state and comment generation falls back to templates. The service still
+answers.
+
+### Check the configuration before trusting a deployment
+
+```bash
+python main.py doctor
+```
+
+It prints every setting with secrets masked, the active generation and
+persistence modes, and a per-check readiness report. It **exits non-zero when
+the configuration would stop a server starting**, so it can gate a release in
+CI. Run it first whenever something behaves strangely.
+
+### Run the server
+
+```bash
+pip install -r requirements-web.txt
+uvicorn asgi:app --host 0.0.0.0 --port 8000
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `/healthz` | Liveness. Touches no dependency, so it answers while the index warms. |
+| `/readyz` | Readiness, per check. Returns 503 when the service should not take traffic. |
+
+The server **refuses to start** if nothing can be persisted. Either configure
+`SUPABASE_URL` with a key, or set `ALLOW_LOCAL_STORE_FALLBACK=1` to state
+explicitly that state may be written to the container filesystem and lost on
+every redeploy. The earlier behaviour — accepting a submission, returning 201
+and silently dropping it — is gone.
+
+### Container
+
+```bash
+docker build -t hcai:api .                                  # core + web, 452 MB
+docker build -t hcai:cli --build-arg LAYERS="requirements.txt" .
+docker run -e ALLOW_LOCAL_STORE_FALLBACK=1 -p 8000:8000 hcai:api
+```
+
+Runs as a non-root user, carries no compiler, and works with a read-only root
+filesystem (mount a volume or tmpfs over `/app/output`). Behind a TLS-inspecting
+proxy, drop the proxy's root certificate in as `ca-bundle.crt` before building;
+it is used in the build stage only and never ships in the image.
 
 ---
 
