@@ -1,0 +1,10 @@
+# Web server layer — required only by `python main.py serve` and asgi.py.
+-r requirements.txt
+
+fastapi==0.168.2             # verified
+uvicorn[standard]==0.54.0    # verified
+
+# Postgres persistence. Optional: with no SUPABASE_* settings the server
+# refuses to start unless ALLOW_LOCAL_STORE_FALLBACK=1 is set explicitly,
+# so data is never silently written to an ephemeral filesystem.
+supabase>=2.4.0

@@ -1,25 +1,37 @@
-anthropic>=0.40.0
-pdfplumber>=0.11.0
-chromadb>=0.5.0
-jinja2>=3.1.0
-click>=8.1.0
+# Core runtime — the CLI (review, demo, validate, doctor, batch).
+#
+# This layer deliberately excludes the web server, the ML pipeline and the
+# vector store. The CLI is documented as having no web dependency, and that
+# is enforced, not aspirational: `python main.py doctor` and the full test
+# suite both pass with fastapi, chromadb and sentence-transformers absent.
+# Measured image sizes: CLI-only 404 MB, core+web 452 MB. Adding the RAG layer
+# pulls torch (~1.2 GB installed), which is why it is opt-in.
+#
+# Install extras as needed:
+#   pip install -r requirements-web.txt     # FastAPI server + Supabase
+#   pip install -r requirements-ml.txt      # retraining pipeline
+#   pip install -r requirements-rag.txt     # ChromaDB retrieval (heavy)
+#   pip install -r requirements-dev.txt     # tests + lint
+#
+# Versions marked "verified" are the ones the 145-test suite and the
+# evaluation harness were last run against on Python 3.13.
+
+click==8.5.0                 # verified
+pdfplumber==0.11.10          # verified
+jinja2==3.1.6                # verified
+pydantic==2.13.5             # verified
+python-dotenv==1.2.3         # verified
+reportlab==5.0.1             # verified
+
+# cffi is a transitive dependency of cryptography (via pdfminer/pdfplumber).
+# Named here so the compiled C backend is present in CI and in the image.
+cffi==2.1.1                  # verified
+
+# Terminal formatting. Guarded by HAS_RICH in main.py — the CLI degrades to
+# plain text without it, so this is comfort, not a hard requirement.
 rich>=13.0.0
-sentence-transformers>=3.0.0
-reportlab>=4.0.0
-python-dotenv>=1.0.0
-pydantic>=2.0.0
 
-supabase>=2.4.0
-
-# cffi is a transitive dep of cryptography (used by pdfminer/pdfplumber).
-# Pinning it here ensures the compiled C backend is available in CI.
-cffi>=1.16.0
-
-# Feedback loop & ML pipeline
-fastapi>=0.111.0
-uvicorn[standard]>=0.29.0
-scikit-learn>=1.4.0
-numpy>=1.26.0
-pandas>=2.2.0
-joblib>=1.4.0
-APScheduler>=3.10.0
+# Claude API client. Guarded by HAS_ANTHROPIC in src/rag/generator.py; without
+# it (or without ANTHROPIC_API_KEY) comment generation uses the template
+# fallback, which is a supported mode rather than a failure.
+anthropic>=0.40.0

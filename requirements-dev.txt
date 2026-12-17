@@ -1,0 +1,8 @@
+# Tests and linting. Mirrors what CI installs.
+-r requirements-web.txt
+-r requirements-ml.txt
+
+pytest>=8.0.0
+httpx==0.29.0                # verified — fastapi TestClient needs it
+flake8>=7.0.0
+pip-audit>=2.7.0

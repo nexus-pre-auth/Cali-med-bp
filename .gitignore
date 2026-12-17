@@ -19,3 +19,6 @@ reports/output/
 .pytest_cache/
 htmlcov/
 .coverage
+
+# Local proxy CA used only for container builds behind TLS inspection
+ca-bundle.crt
