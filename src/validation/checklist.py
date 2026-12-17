@@ -43,11 +43,43 @@ class ValidationResult:
     def total_count(self) -> int:
         return len(self.items)
 
+    GROUND_TRUTH = "ground_truth"
+
+    @property
+    def ground_truth_score(self) -> float:
+        """
+        The only score that measures the engine against reality.
+
+        Everything outside the ground_truth category is a self-consistency
+        check — "violations have severity scores" passes because the code
+        assigns them, "sorted by severity" passes because the code sorts.
+        Averaging those in produced a flattering headline (95.4%) that said
+        almost nothing about whether the output matches a real AHJ. Never
+        quote a single blended number.
+        """
+        items = [i for i in self.items if i.category == self.GROUND_TRUTH]
+        return sum(i.score for i in items) / len(items) if items else 0.0
+
+    @property
+    def self_check_score(self) -> float:
+        items = [i for i in self.items if i.category != self.GROUND_TRUTH]
+        return sum(i.score for i in items) / len(items) if items else 0.0
+
+    @property
+    def ground_truth_count(self) -> int:
+        return sum(1 for i in self.items if i.category == self.GROUND_TRUTH)
+
     def summary(self) -> str:
-        pct = self.overall_score * 100
+        gt = [i for i in self.items if i.category == self.GROUND_TRUTH]
+        gt_passed = sum(1 for i in gt if i.passed)
         return (
-            f"Validation: {self.passed_count}/{self.total_count} checks passed "
-            f"({pct:.1f}% overall accuracy)"
+            f"Against ground truth: {self.ground_truth_score * 100:.1f}% "
+            f"({gt_passed}/{len(gt)} checks) — the figure that counts.\n"
+            f"Self-consistency: {self.self_check_score * 100:.1f}% "
+            f"({self.passed_count - gt_passed}/{self.total_count - len(gt)} checks) "
+            f"— internal wiring only, not accuracy.\n"
+            f"NOTE: ground truth is a {self.ground_truth_count}-check sample; too "
+            f"small to publish as an accuracy claim."
         )
 
     def by_category(self) -> dict[str, float]:

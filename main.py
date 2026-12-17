@@ -127,13 +127,32 @@ def review(
     # Step 2 — Decision Engine
     _print("\n[bold]Step 2:[/bold] Intelligent Decision Mapping..." if HAS_RICH else "\nStep 2: Intelligent Decision Mapping...")
     engine = DecisionEngine()
-    violations = engine.evaluate(conditions)
+    assessment = engine.assess(conditions)
+    violations = assessment["violations"]
+
+    if not assessment["reviewable"]:
+        _print(f"  [yellow]{assessment['reason']}[/yellow]" if HAS_RICH else f"  {assessment['reason']}")
+        _print("\n[bold]Review halted.[/bold] Supply a construction document set to review."
+               if HAS_RICH else "\nReview halted. Supply a construction document set to review.")
+        return
+
+    _print(f"  Established: {', '.join(assessment['established'])}"
+           + (f" | not found: {', '.join(assessment['missing'])}" if assessment["missing"] else ""))
     summary = engine.summary(violations)
-    _print(f"  Found [bold]{summary['total']}[/bold] violations: " +
+    _print(f"  Matched [bold]{summary['total']}[/bold] rules: " +
            f"Critical={summary['by_severity']['Critical']} "
            f"High={summary['by_severity']['High']} "
            f"Medium={summary['by_severity']['Medium']} "
            f"Low={summary['by_severity']['Low']}")
+    if summary["verification_items"]:
+        _print(f"    → [bold]{summary['findings']}[/bold] finding(s) evidenced by the document, "
+               f"[bold]{summary['verification_items']}[/bold] to verify "
+               "(matched on occupancy only)")
+    else:
+        _print(f"    → all {summary['findings']} evidenced by the document")
+    if conditions.raw_snippets.get("negated"):
+        _print(f"  Excluded {len(conditions.raw_snippets['negated'])} keyword match(es) "
+               "as negated (see report).")
 
     # Step 3 — RAG / AHJ generation
     _print("\n[bold]Step 3:[/bold] RAG-Backed Report Generation..." if HAS_RICH else "\nStep 3: RAG-Backed Report Generation...")
@@ -437,43 +456,18 @@ def serve(host: str, port: int, no_learning: bool) -> None:
         )
         sys.exit(1)
 
-    from src.api.feedback_endpoints import feedback_router
-    from src.api.query_endpoints    import query_router
+    from src.app_factory import create_app
+    from src.settings import Settings, SettingsError
 
-    app = FastAPI(
-        title="HCAI Compliance Engine",
-        description="Real-time AHJ feedback collection, continuous learning, and NL query.",
-        version="2.0.0",
-    )
-    app.include_router(feedback_router)
-    app.include_router(query_router)
-
-    # Serve the dashboard HTML at /feedback/dashboard/ui
-    templates_dir = Path(__file__).parent / "templates"
-
-    @app.get("/feedback/dashboard/ui", response_class=HTMLResponse, include_in_schema=False)
-    async def dashboard_ui():
-        html_path = templates_dir / "feedback_dashboard.html"
-        if not html_path.exists():
-            return HTMLResponse("<h1>Dashboard template not found</h1>", status_code=404)
-        return HTMLResponse(html_path.read_text())
-
-    # Start continuous learning scheduler
-    if not no_learning:
-        try:
-            from src.ml.continuous_learning import ContinuousLearningPipeline
-            pipeline = ContinuousLearningPipeline()
-
-            @app.on_event("startup")
-            async def start_pipeline():
-                pipeline.start()
-
-            @app.on_event("shutdown")
-            async def stop_pipeline():
-                pipeline.stop()
-
-        except ImportError:
-            _print("Warning: APScheduler not installed; continuous learning disabled.")
+    # The application is built by src/app_factory.create_app so it can also be
+    # imported as `asgi:app` by uvicorn, gunicorn or a container CMD.
+    settings = Settings.from_env()
+    try:
+        app = create_app(settings, enable_learning=not no_learning)
+    except SettingsError as exc:
+        _print(f"[red]{exc}[/red]" if HAS_RICH else str(exc))
+        _print("\nRun `python main.py doctor` for the full configuration report.")
+        sys.exit(1)
 
     _print(f"\n[bold green]HCAI Feedback API[/bold green] listening on http://{host}:{port}" if HAS_RICH
            else f"\nHCAI Feedback API listening on http://{host}:{port}")
@@ -484,6 +478,64 @@ def serve(host: str, port: int, no_learning: bool) -> None:
 
 
 # ---------------------------------------------------------------------------
+
+@cli.command()
+def doctor() -> None:
+    """
+    Report configuration and readiness. Run this before a deploy, and first
+    whenever something behaves strangely.
+
+    Exits non-zero when the configuration would stop a server starting, so it
+    can gate a release in CI.
+    """
+    from src.health import readiness
+    from src.settings import Settings, SettingsError
+
+    # A malformed value raises here. Report it the way doctor reports every
+    # other problem — named, on one line, exit 1 — rather than as a traceback.
+    # A diagnostic command that crashes is the one command that must not.
+    try:
+        settings = Settings.from_env()
+    except SettingsError as exc:
+        _print("\n[bold]Configuration[/bold]" if HAS_RICH else "\nConfiguration")
+        _print("-" * 58)
+        for line in str(exc).splitlines():
+            _print(f"  [red]{line}[/red]" if HAS_RICH else f"  FAIL {line}")
+        _print("\nFix the value above, then run this again.")
+        raise SystemExit(1)
+
+    _print("\n[bold]Configuration[/bold]" if HAS_RICH else "\nConfiguration")
+    _print("-" * 58)
+    for key, value in settings.redacted().items():
+        _print(f"  {key:<30} {value}")
+
+    _print("\n[bold]Modes[/bold]" if HAS_RICH else "\nModes")
+    _print("-" * 58)
+    _print(f"  {'Comment generation':<30} {settings.generation_mode}")
+    _print(f"  {'Persistence':<30} {settings.persistence_mode}")
+    if settings.uses_service_key:
+        _print("  [yellow]Supabase service role key in use — Row Level Security is"
+               " bypassed.[/yellow]" if HAS_RICH else
+               "  WARNING: Supabase service role key in use — RLS is bypassed.")
+
+    _print("\n[bold]Readiness[/bold]" if HAS_RICH else "\nReadiness")
+    _print("-" * 58)
+    ready, report = readiness(settings)
+    for name, check in report["checks"].items():
+        mark = "ok  " if check["ok"] else ("WARN" if not check.get("fatal", True) else "FAIL")
+        _print(f"  [{mark}] {name:<22} {check['detail']}")
+
+    problems = settings.problems("server")
+    if problems:
+        _print("\n[bold]Would block a server start[/bold]" if HAS_RICH
+               else "\nWould block a server start")
+        _print("-" * 58)
+        for problem in problems:
+            _print(f"  - {problem}")
+
+    _print("")
+    sys.exit(0 if not problems else 1)
+
 
 if __name__ == "__main__":
     cli()

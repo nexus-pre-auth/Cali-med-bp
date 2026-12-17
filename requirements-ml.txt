@@ -1,0 +1,11 @@
+# Retraining pipeline — required only by the continuous-learning jobs.
+-r requirements.txt
+
+scikit-learn==1.9.1          # verified
+numpy==2.5.3                 # verified
+pandas==3.0.5                # verified
+joblib==1.6.0                # verified
+
+# Guarded by HAS_SCHEDULER in src/ml/continuous_learning.py: without it the
+# pipeline disables itself rather than crashing the server.
+APScheduler>=3.10.0

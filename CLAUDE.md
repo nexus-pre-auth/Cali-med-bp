@@ -18,9 +18,12 @@
 │   ├── setup_monitoring.py         # Interactive wizard: webhook + email alert setup
 │   └── weekly_retrain.py           # Standalone cron script for weekly model retraining
 ├── data/                            # Regulatory knowledge datasets + runtime data
-│   ├── hcai_rules.json             # 15+ structured compliance rules
+│   ├── hcai_rules.json             # 15 structured matching rules
 │   ├── title24_references.json     # Title 24 regulatory passages for RAG
 │   ├── pins_cans.json              # HCAI Policy Intent Notices / CANs
+│   ├── hcai_standard_comments.json # HCAI/OSHPD published Standard Review
+│   │                               #   Comments (RAG corpus, NOT matching
+│   │                               #   rules — see note below)
 │   ├── sample_violations.json      # Ground-truth for validation tests
 │   ├── feedback/                   # AHJ feedback JSON files (one per submission)
 │   ├── metrics/                    # Aggregated accuracy metrics (JSON)
@@ -262,6 +265,96 @@ Keyword triggers (in `severity_scorer.py`):
 - A new model only replaces the current one if F1 improves by ≥ 0.02 on at least one model type
 - Minimum 100 training samples required before retraining runs
 
+### Standard Comments are RAG content, not rules
+
+`data/hcai_standard_comments.json` holds HCAI/OSHPD's own published Standard Review
+Comments, parsed from the department's PDFs. They are indexed into the RAG knowledge
+base so generated comments echo HCAI's actual phrasing and citations.
+
+**Do not move these into `hcai_rules.json`.** In `RuleMatcher._applies()`, empty
+`trigger_*` arrays mean "applies to all", so loading ~241 unconditional standard
+comments as rules would fire every one of them on every project. They are reference
+language, not conditions.
+
+Entry shape matches the knowledge-base loader (`id`, `text`, `source`, `section`,
+`type`, `discipline`) plus provenance: `title`, `code_edition`, `oshpd_level`,
+`code_references`, `source_document`, `part`/`parts`. Comments over 1,800 characters
+are split into `-pN` chunks so embeddings stay sharp.
+
+### Keyword matching must respect word boundaries
+
+`condition_extractor.py` matches system and room keywords with
+`_keyword_regex()` / `_match_keywords()`, never a bare
+`keyword.lower() in text.lower()` test. The substring version made `"OR"`
+match "for" and `"ER"` match "water", so any document containing ordinary
+English reported an operating room and an emergency room — which fired the
+room-triggered rules and produced Critical comments about operating-room
+pressurization for documents with no operating rooms. A recipe scored an OR.
+
+Short all-caps tokens (`OR`, `ER`, `ICU`, `SPD`) match case-sensitively;
+longer phrases are case-insensitive with `\s+` between words so they still
+match across a line break in extracted PDF text. Guarded by
+`tests/test_extraction_guards.py` — do not revert to substring matching.
+
+### Negation and scope cues
+
+`_clauses()` splits text on `.`, `;` and newlines and flags any clause holding
+a negation cue (`no`, `not`, `non`, `none`, `without`, `excluded`, `omitted`,
+`N/A`, `N.I.C.`). A clause that is only a scope disclaimer
+(`not in scope`, `N.I.C.`, `existing to remain`, `no change`, `future phase`)
+flags the clause BEFORE it, because drawings annotate that way:
+"Existing operating room to remain. N.I.C."
+
+Why this exists: renovation work in occupied hospitals is most of HCAI's
+caseload, and those drawings state absences constantly. Without this,
+"No emergency power provided in this area" registered emergency power, and
+"Isolation room: none on this floor" registered an isolation room — each then
+firing a Critical rule about equipment the project does not contain.
+
+Rules of the implementation:
+- A keyword confirmed in ANY non-negated clause stays confirmed. A drawing set
+  may legitimately state both an absence and a presence on different levels.
+- Matching checks single clauses first; only if a keyword matches none does it
+  fall back to bridged adjacent pairs, which catch a phrase split by a line
+  break. A bridged segment counts as negated if either half is.
+- `N.I.C.` is normalised to `NIC` before splitting, or its periods shred it.
+- Excluded matches are recorded in `conditions.raw_snippets["negated"]` and
+  surfaced in the CLI and the JSON report. Never discard them silently — a
+  wrongly suppressed condition must stay visible.
+
+Guarded by `tests/test_extraction_guards.py`.
+
+### Occupancy-only matches are verification items
+
+`MatchedViolation.basis` is `"condition"` when a system, room or seismic
+trigger matched, and `"occupancy"` when the rule fired on occupancy type
+alone. `is_verification_item` is True for the latter.
+
+An occupancy-only match means the engine has NOT established the condition the
+comment describes. RULE-008 asserts corridor clear widths this way: true of
+every hospital, measured on none of them. Reports, the CLI and generated
+comments must present these as points to verify, never as findings.
+`DecisionEngine.summary()` returns `findings` and `verification_items`
+separately; `by_severity` still covers every match, so the counts reconcile.
+
+When adding a rule, give it triggers as specific as its text claims. If the
+text names a room or a system, put that in `trigger_rooms` / `trigger_systems`.
+
+### Document sufficiency gate
+
+`ProjectConditions.is_reviewable` is True only when at least
+`MIN_SIGNALS_FOR_REVIEW` (3) of the five condition groups — occupancy,
+construction, systems, rooms, seismic — were established.
+`DecisionEngine.evaluate()` returns `[]` below that threshold, and
+`DecisionEngine.assess()` returns `reviewable`, `established`, `missing`,
+`violations` and a human-readable `reason`.
+
+Some rules trigger on occupancy alone while their comment text asserts
+something narrower (RULE-008 claims corridor widths; RULE-002 and RULE-010
+describe operating rooms). Until those rules carry triggers as specific as
+their claims, this gate is what stops the engine from fabricating. Prefer
+`assess()` over `evaluate()` in any new caller so the reason reaches the user.
+
 ### Adding New Rules
 1. Add a JSON object to `data/hcai_rules.json` following the schema above.
 2. Add supporting regulatory passages to `data/title24_references.json` or `data/pins_cans.json`.
@@ -275,6 +368,121 @@ Edit the regex patterns in `src/parser/condition_extractor.py`:
 - `ROOM_KEYWORDS` — list of room type strings
 
 ---
+
+## Offering, cost and evidence
+
+`OFFERING.md` is the single source of truth for what is sold, what it costs to
+deliver, and what can be proven. Before stating any capability or number to a
+customer, check it there. If a claim is not in that file with evidence, it is
+not a claim we make.
+
+## Pricing
+
+`PRICING.md` is the decided pricing model. `scripts/quote.py` is its canonical
+arithmetic, and `tools/quote-calculator.html` is the same maths as a page for
+use on a call.
+
+```bash
+python scripts/quote.py -d 3 -s 120            # typical engagement -> $5,000
+python scripts/quote.py -d 3 -s 120 --rush -c 6
+python scripts/quote.py --owner-facilities 5   # -> $75,000/yr
+```
+
+**If PRICING.md and the calculator disagree, PRICING.md is the decision and the
+code is the bug.** `tests/test_quote.py` asserts every worked example published
+in PRICING.md against the module, so drift fails the build. Changing a rate
+means editing the constants, the document and the tests in one commit.
+
+A quote given to a customer must still be reproducible months later — that is
+why the arithmetic is in version control rather than in a spreadsheet.
+
+## Evaluation harness
+
+```bash
+python scripts/evaluate.py          # 16 labelled cases; exit 0 = no false positives
+python scripts/evaluate.py --quiet  # summary only
+```
+
+`eval/cases.json` holds labelled cases in four categories: `negative_control`
+(must stay silent), `sufficiency_gate` (must refuse), `negation` (must respect a
+stated absence), `positive` (must fire the named rules).
+
+**Expectations are written from the rule definitions in `data/hcai_rules.json`,
+not from observed engine output.** When the harness disagrees with the engine,
+investigate the engine — do not edit the expectation to match. Its first run
+found three real defects this way.
+
+Exit code is 0 only when there are no false positives and no sufficiency-gate
+errors, because those are the failures that cost credibility in front of a
+customer. Add a case whenever a new rule or extraction pattern lands.
+
+This measures engine behaviour against known inputs. It does **not** measure
+agreement with real HCAI reviewers, which needs real plan review correspondence.
+Never present a number from this harness as accuracy against HCAI.
+
+## Configuration, logging and health
+
+`src/settings.py` is the only place the environment is read into typed values.
+It has **no side effects at import**: nothing is created, nothing is coerced
+that could raise. `problems(mode)` returns every fault at once rather than the
+first; `require(mode)` raises `SettingsError` naming them; `redacted()` renders
+the whole configuration with secrets as `set (N chars)`, so it is safe to paste
+into a support thread.
+
+CLI mode is permissive on purpose — template fallback with no API key is a
+documented feature. **Server mode refuses to run with no persistence
+configured** unless `ALLOW_LOCAL_STORE_FALLBACK=1` states explicitly that state
+goes to a container filesystem and is lost on redeploy. Accepting a submission
+and silently dropping it is the failure this prevents; do not reintroduce a
+default that makes it quiet again.
+
+`config.py` must keep creating nothing at import. Directory creation lives with
+the writers (`ReportWriter.__init__`), and a malformed integer falls back via
+`_int_env` and is reported by `doctor`. Importing a module must not touch the
+filesystem, or a read-only root makes even `--help` a traceback.
+
+`src/logging_config.py` emits JSON to stdout with a request id on a contextvar.
+Third-party chatter is filtered by **prefix, not exact name** — httpx 0.29
+registers both `httpx` and `httpx2`, and an exact-name list misses the second.
+Warnings from those libraries are never filtered. Every module logs through
+`get_logger(__name__)`.
+
+**An `extra` key may not shadow a field the formatter owns** (`ts`, `level`,
+`logger`, `msg`, `request_id`, `exception`). `logging` does not reserve
+`level` — it stores severity as `levelname` — so `extra={"level": "critical"}`
+on an INFO record rendered that record as critical, a severity an aggregator
+would page on, invented by a caller describing something else. Colliding keys
+are re-keyed with a `ctx_` prefix so no context is lost and the real severity
+wins. Name alert severities `alert_level`.
+
+The only surviving `print()` calls in `src/` are in
+`BatchSummary.print_summary()`, which is user-facing CLI output, not a log.
+Operational lines in the same file (start, per-file error, progress) are logs.
+Do not convert `print_summary()`; do not add `print()` anywhere else.
+
+`src/health.py` is deliberately separate from `src/app_factory.py` and imports
+no web framework, so `doctor` runs with FastAPI absent. A missing vector index
+is **degraded, not fatal** (generation falls back to templates); missing rules
+are fatal. `/healthz` touches no dependency; `/readyz` returns 503 when not
+ready.
+
+### The dependency layering is an invariant, not a preference
+
+`requirements.txt` is the core layer. The CLI must keep running with fastapi,
+chromadb, sentence-transformers, sklearn and joblib all absent — the `cli-core`
+CI job asserts none of them is importable and then runs a real review.
+
+This is enforced because it already broke once: `src/ml/trainer.py` imported
+`joblib` unguarded while guarding sklearn, and `feedback_endpoints` imports
+`ModelTrainer` at module scope, so the whole API refused to boot without the ML
+layer. **Guard optional imports in the same `try` block as the layer they ship
+with**, and keep heavy imports out of module scope in anything the server
+imports at startup.
+
+Pins in these files are versions that were actually tested. Do not pin a
+version that has not been run; keep a floor instead. `supabase` constrains
+`httpx>=0.26,<0.29`, so pinning httpx above that makes the web and dev layers
+unresolvable together.
 
 ## Testing
 
@@ -291,7 +499,7 @@ pytest tests/test_engine.py
 
 Tests use pytest fixtures and do **not** require an `ANTHROPIC_API_KEY` (RAG tests use template fallback mode).
 
-**Target accuracy:** 85%+ match with real HCAI review comments (measured by `ComplianceChecklist`).
+**Target accuracy:** 85%+ match with real HCAI review comments, to be measured by `ComplianceChecklist`. This target has **not** been met or measured — `data/sample_violations.json` holds only 6 ground-truth entries, which is far too few to support an accuracy figure. Do not state an accuracy number in docs, code comments, or user-facing copy until a real ground-truth corpus exists.
 
 ---
 

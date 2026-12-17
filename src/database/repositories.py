@@ -13,6 +13,11 @@ from typing import Any, Dict, List, Optional
 
 from src.database.client import get_supabase
 
+from src.logging_config import get_logger
+
+log = get_logger(__name__)
+
+
 
 # ---------------------------------------------------------------------------
 # FeedbackRepository
@@ -29,7 +34,7 @@ class FeedbackRepository:
             res = db.table(self.TABLE).insert(feedback_dict).execute()
             return res.data[0] if res.data else None
         except Exception as exc:
-            print(f"[FeedbackRepository] insert failed: {exc}")
+            log.exception("insert failed", extra={"repository": "FeedbackRepository", "error": str(exc)})
             return None
 
     def get_by_id(self, feedback_id: str) -> Optional[Dict]:
@@ -67,7 +72,7 @@ class FeedbackRepository:
                 "processing_date": datetime.now().isoformat(),  # fixed: removed 'processing_date' typo
             }).eq("feedback_id", feedback_id).execute()
         except Exception as exc:
-            print(f"[FeedbackRepository] mark_processed failed: {exc}")
+            log.exception("mark_processed failed", extra={"repository": "FeedbackRepository", "error": str(exc)})
 
     def list_by_type(self, feedback_type: str, limit: int = 500) -> List[Dict]:
         db = get_supabase()
@@ -106,7 +111,7 @@ class MetricsRepository:
                 "sample_size":    sample_size,
             }, on_conflict="metric_date,metric_type").execute()
         except Exception as exc:
-            print(f"[MetricsRepository] upsert failed: {exc}")
+            log.exception("upsert failed", extra={"repository": "MetricsRepository", "error": str(exc)})
 
     def get_recent(self, days: int = 30) -> List[Dict]:
         db = get_supabase()
@@ -153,7 +158,7 @@ class ModelRepository:
                 "training_data_count":  training_data_count,
             }).execute()
         except Exception as exc:
-            print(f"[ModelRepository] register failed: {exc}")
+            log.exception("register failed", extra={"repository": "ModelRepository", "error": str(exc)})
 
     def get_active(self, model_type: str) -> Optional[Dict]:
         db = get_supabase()
@@ -215,7 +220,7 @@ class ReviewRepository:
             }).execute()
             return res.data[0]["id"] if res.data else None
         except Exception as exc:
-            print(f"[ReviewRepository] create_project failed: {exc}")
+            log.exception("create_project failed", extra={"repository": "ReviewRepository", "error": str(exc)})
             return None
 
     def save_review(self, project_id: str, review_dict: Dict) -> Optional[str]:
@@ -232,7 +237,7 @@ class ReviewRepository:
             db.table(self.PROJECTS_TABLE).update({"status": "complete"}).eq("id", project_id).execute()
             return review_id
         except Exception as exc:
-            print(f"[ReviewRepository] save_review failed: {exc}")
+            log.exception("save_review failed", extra={"repository": "ReviewRepository", "error": str(exc)})
             return None
 
     def increment_firm_usage(self, firm_id: str) -> None:
@@ -248,7 +253,7 @@ class ReviewRepository:
                 new_count = (res.data.get("reviews_used") or 0) + 1
                 db.table(self.FIRMS_TABLE).update({"reviews_used": new_count}).eq("id", firm_id).execute()
         except Exception as exc:
-            print(f"[ReviewRepository] increment_firm_usage failed: {exc}")
+            log.exception("increment_firm_usage failed", extra={"repository": "ReviewRepository", "error": str(exc)})
 
     def check_quota(self, firm_id: str) -> bool:
         """Return True if firm has reviews remaining. -1 limit = unlimited."""
@@ -294,7 +299,7 @@ class RulesRepository:
                     .get("state_code") == state_code
             ]
         except Exception as exc:
-            print(f"[RulesRepository] get_by_jurisdiction failed: {exc}")
+            log.exception("get_by_jurisdiction failed", extra={"repository": "RulesRepository", "error": str(exc)})
             return []
 
     def search(self, query: str, limit: int = 20) -> List[Dict]:

@@ -20,6 +20,11 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Dict, List, Optional
 from urllib.request import Request, urlopen
+
+from src.logging_config import get_logger
+
+log = get_logger(__name__)
+
 from urllib.error import URLError
 
 
@@ -139,7 +144,8 @@ class AlertManager:
     async def _send_webhook(self, level: str, title: str, message: str, data: Dict) -> None:
         """POST a Slack-compatible payload to the configured webhook URL."""
         if not self.webhook_url:
-            print(f"[AlertManager] {level.upper()} — {title}: {message}")
+            log.info("alert not delivered: no channel configured",
+                     extra={"alert_level": level, "title": title, "detail": message})
             return
 
         colour = self._COLOURS.get(level, "#718096")
@@ -164,9 +170,10 @@ class AlertManager:
         try:
             with urlopen(req, timeout=10) as resp:
                 if resp.status not in (200, 204):
-                    print(f"[AlertManager] Webhook returned HTTP {resp.status}")
+                    log.warning("webhook rejected the alert",
+                                extra={"status": resp.status})
         except URLError as exc:
-            print(f"[AlertManager] Webhook delivery failed: {exc}")
+            log.exception("webhook delivery failed", extra={"error": str(exc)})
 
     async def _send_email(self, subject: str, html_body: str) -> None:
         """Send an HTML email via SMTP."""
@@ -187,4 +194,4 @@ class AlertManager:
                 server.login(self.smtp_user, self.smtp_pass)
                 server.sendmail(self.email_from, self.email_to, msg.as_string())
         except Exception as exc:
-            print(f"[AlertManager] Email delivery failed: {exc}")
+            log.exception("email delivery failed", extra={"error": str(exc)})

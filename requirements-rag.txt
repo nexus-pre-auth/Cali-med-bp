@@ -1,0 +1,11 @@
+# Vector retrieval layer — the heaviest by far (~1.4 GB installed; torch is
+# ~1.2 GB of it). Needed only to build and query the ChromaDB index.
+#
+# Without this layer the knowledge base reports a non-fatal degraded state on
+# /readyz and comment generation falls back to templates. That is a supported
+# mode: the service still answers. Verified by running the full suite and
+# `doctor` with chromadb absent.
+-r requirements.txt
+
+chromadb>=0.5.0
+sentence-transformers>=3.0.0

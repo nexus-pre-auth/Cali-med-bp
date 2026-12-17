@@ -18,16 +18,25 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-import joblib
-import numpy as np
-
+# joblib is guarded with scikit-learn, not imported above it. Both ship in the
+# same optional layer (requirements-ml.txt), and joblib is only reached from
+# _save_models, which runs downstream of the HAS_SKLEARN gate in
+# trigger_retraining. Importing it unconditionally made the whole FastAPI app
+# fail to boot without the ML layer, because feedback_endpoints imports
+# ModelTrainer at module scope — a server that could not start to serve
+# reviews because it could not train a model it had no data for.
 try:
+    import joblib
     from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
     from sklearn.linear_model import LogisticRegression
     from sklearn.model_selection import train_test_split
     HAS_SKLEARN = True
 except ImportError:
     HAS_SKLEARN = False
+
+from src.logging_config import get_logger
+
+log = get_logger(__name__)
 
 
 class ModelTrainer:
@@ -49,19 +58,19 @@ class ModelTrainer:
 
     async def trigger_retraining(self, reason: str = "batch_threshold_reached") -> None:
         """Entry point for automated and manual retraining requests."""
-        print(f"[ModelTrainer] Retraining triggered — reason: {reason}")
+        log.info("retraining triggered", extra={"reason": reason})
 
         if not HAS_SKLEARN:
-            print("[ModelTrainer] scikit-learn not installed; skipping retraining.")
+            log.warning("skipping retraining: the ML layer is not installed "
+                        "(pip install -r requirements-ml.txt)")
             return
 
         training_data = await self._load_training_data()
 
         if len(training_data) < self.MIN_TRAINING_SAMPLES:
-            print(
-                f"[ModelTrainer] Insufficient data "
-                f"({len(training_data)}/{self.MIN_TRAINING_SAMPLES} required). Skipping."
-            )
+            log.info("skipping retraining: not enough feedback yet",
+                     extra={"samples": len(training_data),
+                            "required": self.MIN_TRAINING_SAMPLES})
             return
 
         waiver_model    = await self._train_waiver_model(training_data)
@@ -77,9 +86,10 @@ class ModelTrainer:
             await self._save_models(waiver_model, violation_model, severity_model, new_version)
             await self._update_model_registry(waiver_metrics, violation_metrics, new_version)
             self.current_model_version = new_version
-            print(f"[ModelTrainer] New model saved — version: {new_version}")
+            log.info("new model saved", extra={"version": new_version})
         else:
-            print("[ModelTrainer] No significant improvement; current model retained.")
+            log.info("current model retained: improvement below threshold",
+                     extra={"threshold": self.IMPROVEMENT_THRESHOLD})
 
     # ------------------------------------------------------------------
     # Data loading
@@ -239,6 +249,15 @@ class ModelTrainer:
         return waiver_delta > self.IMPROVEMENT_THRESHOLD or violation_delta > self.IMPROVEMENT_THRESHOLD
 
     async def _save_models(self, waiver_model, violation_model, severity_model, version: str) -> None:
+        if not HAS_SKLEARN:
+            # Unreachable through trigger_retraining, which gates on this.
+            # Explicit here so a future caller gets a named error rather than
+            # a NameError on the guarded joblib import.
+            raise RuntimeError(
+                "Cannot persist models: the ML layer is not installed "
+                "(pip install -r requirements-ml.txt)"
+            )
+
         version_dir = self.model_dir / version
         version_dir.mkdir(parents=True, exist_ok=True)
 

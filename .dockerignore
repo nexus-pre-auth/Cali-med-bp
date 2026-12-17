@@ -1,0 +1,33 @@
+# Keep the build context small and secrets out of the image.
+.git
+.github
+.gitea
+.venv
+venv
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Secrets — never copied into an image layer.
+.env
+.env.*
+!.env.example
+
+# Runtime state: rebuilt or mounted, never baked in.
+output/
+chroma_db/
+data/feedback/
+data/metrics/
+data/models/
+
+# Source PDFs for the standard-comments corpus; the parsed JSON ships instead.
+*.pdf
+docs/
+node_modules/
+# Local proxy CA, if present. Copied into the BUILD stage only; never
+# lands in the runtime image. Not committed — see .gitignore.
+# (intentionally NOT ignored so the optional COPY can pick it up)

@@ -1,0 +1,197 @@
+name: CI
+
+# This repository is hosted on GitHub, so workflows must live in
+# .github/workflows/. An identical workflow in .gitea/workflows/ci.yml was
+# never executed here, which is why no pull request has ever carried a check.
+# Keep both in step if the Gitea mirror is still in use.
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - "**"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install flake8
+        run: pip install flake8
+
+      # Scoped to findings that indicate real defects: syntax errors (E9),
+      # undefined names (F82), broken comparisons and f-strings (F63, F7).
+      #
+      # Unused-import warnings (F401) are deliberately NOT blocking: this
+      # codebase probes optional dependencies with bare imports inside
+      # try/except to set HAS_RICH, HAS_SKLEARN and similar flags, and flake8
+      # cannot tell those from dead code. Style codes (E221/E241 alignment)
+      # are likewise excluded — the existing formatting is intentional.
+      - name: Flake8 (errors)
+        run: flake8 src/ main.py config.py asgi.py tests/ --select=E9,F63,F7,F82
+
+      - name: Flake8 (style, advisory only)
+        continue-on-error: true
+        run: flake8 src/ main.py config.py asgi.py --max-line-length=120 --ignore=E501,W503,E402
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is absent on purpose: the ML layer pins numpy 2.5.3, which
+        # requires Python >= 3.12. The CLI core still runs on 3.11 and is
+        # covered by the cli-core job below.
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      # requirements-dev.txt pulls the web and ML layers plus pytest and
+      # httpx. The previous workflow installed requirements.txt alone and then
+      # ran pytest, which was never present — a step that could only ever have
+      # failed, and never did only because this workflow was in the wrong
+      # directory to run at all.
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: pytest tests/ -v --tb=short
+        env:
+          # Tests use template fallback mode — no API key needed
+          ANTHROPIC_API_KEY: ""
+
+      # Fails the build on any false positive or sufficiency-gate error. These
+      # are the defects that cost credibility in front of a customer, so they
+      # block a merge rather than being advisory.
+      - name: Engine behaviour evaluation
+        run: python scripts/evaluate.py
+        env:
+          ANTHROPIC_API_KEY: ""
+
+      - name: Configuration diagnostics gate a release
+        run: |
+          # Exits 1 with no persistence configured — that is the contract.
+          if python main.py doctor; then
+            echo "::error::doctor exited 0 with no persistence configured"
+            exit 1
+          fi
+          # Exits 0 once the operator has accepted local storage explicitly.
+          ALLOW_LOCAL_STORE_FALLBACK=1 python main.py doctor
+
+  cli-core:
+    name: CLI runs on the core layer alone
+    runs-on: ubuntu-latest
+    # Guards the claim that the CLI has no web, ML or vector-store dependency.
+    # Without this the layering silently rots the first time a module grows a
+    # top-level `import fastapi` — which is exactly how the server came to need
+    # joblib to start.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the core layer only
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Nothing from the optional layers is importable
+        run: |
+          python - <<'PY'
+          import importlib.util, sys
+          for mod in ("fastapi", "chromadb", "sentence_transformers", "sklearn", "joblib"):
+              if importlib.util.find_spec(mod) is not None:
+                  sys.exit(f"{mod} is installed; the core layer is no longer lean")
+          print("core layer is lean")
+          PY
+
+      - name: Diagnostics and a real review still work
+        run: |
+          python main.py doctor || true
+          python main.py review --text "Occupied hospital, Type II-A construction, seismic design category D, Los Angeles County. New isolation room with dedicated exhaust." --name "CI core review"
+        env:
+          ANTHROPIC_API_KEY: ""
+
+  container:
+    name: Container builds and serves
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the API image
+        run: docker build -t hcai:ci .
+
+      - name: Refuses to start when nothing can be persisted
+        run: |
+          if docker run --rm hcai:ci; then
+            echo "::error::container started with no persistence configured"
+            exit 1
+          fi
+
+      - name: Serves liveness and readiness
+        run: |
+          docker run -d --name hcai-ci -e ALLOW_LOCAL_STORE_FALLBACK=1 -p 8000:8000 hcai:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/healthz >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/healthz
+          curl -fsS http://127.0.0.1:8000/readyz
+
+      - name: Runs as a non-root user
+        run: |
+          uid=$(docker exec hcai-ci id -u)
+          test "$uid" != "0" || { echo "::error::container runs as root"; exit 1; }
+          echo "running as uid $uid"
+
+      - name: Shuts down on SIGTERM without being killed
+        run: |
+          start=$(date +%s)
+          docker stop hcai-ci >/dev/null
+          elapsed=$(( $(date +%s) - start ))
+          code=$(docker inspect --format '{{.State.ExitCode}}' hcai-ci)
+          echo "stopped in ${elapsed}s with exit code ${code}"
+          test "$elapsed" -lt 10 || { echo "::error::SIGTERM ignored; Docker had to SIGKILL"; exit 1; }
+          test "$code" = "0" || { echo "::error::unclean exit code ${code}"; exit 1; }
+
+      - name: Container logs
+        if: always()
+        run: docker logs hcai-ci 2>&1 | tail -30 || true
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    # Advisory: a new CVE in a transitive dependency should be visible without
+    # blocking an unrelated change. Review it, do not ignore it.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Audit the installed dependency tree
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip install -r requirements-dev.txt
+          pip-audit --progress-spinner off
